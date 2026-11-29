@@ -63,7 +63,7 @@ public static class Smb2Crypto
     /// Signs an SMB2 message in place: sets SMB2_FLAGS_SIGNED, zeroes the signature
     /// field, computes AES-128-CMAC over the whole message, and writes it back.
     /// </summary>
-    public static byte[] Sign(byte[] signingKey, byte[] message)
+    public static byte[] Sign(byte[] signingKey, byte[] message, ushort algorithm = Smb2SigningAlgorithm.AesCmac)
     {
         var signed = (byte[])message.Clone();
 
@@ -72,13 +72,18 @@ public static class Smb2Crypto
 
         // Zero the signature field before computing the MAC.
         Array.Clear(signed, SignatureOffset, SignatureLength);
-        byte[] mac = AesCmac(signingKey, signed);
+        byte[] mac = algorithm == Smb2SigningAlgorithm.AesGmac
+            ? AesGmac(signingKey, signed, GmacNonce(signed, serverToClient: false)) // we sign as the client
+            : AesCmac(signingKey, signed);
         Array.Copy(mac, 0, signed, SignatureOffset, SignatureLength);
         return signed;
     }
 
-    /// <summary>Verifies an SMB2 message signature (recomputes the CMAC over a zeroed-signature copy).</summary>
-    public static bool Verify(byte[] signingKey, byte[] message)
+    /// <summary>
+    /// Verifies an SMB2 message signature. For AES-GMAC the nonce is built with the server-to-client
+    /// direction bit set, since the server (the signer of a response) signs from that role.
+    /// </summary>
+    public static bool Verify(byte[] signingKey, byte[] message, ushort algorithm = Smb2SigningAlgorithm.AesCmac)
     {
         if (message.Length < SignatureOffset + SignatureLength)
         {
@@ -90,9 +95,52 @@ public static class Smb2Crypto
 
         var copy = (byte[])message.Clone();
         Array.Clear(copy, SignatureOffset, SignatureLength);
-        byte[] actual = AesCmac(signingKey, copy);
+        byte[] actual = algorithm == Smb2SigningAlgorithm.AesGmac
+            ? AesGmac(signingKey, copy, GmacNonce(copy, serverToClient: true))
+            : AesCmac(signingKey, copy);
 
         return CryptographicOperations.FixedTimeEquals(expected, actual);
+    }
+
+    /// <summary>
+    /// AES-128-GMAC over a whole SMB2 message as the signature (MS-SMB2 3.1.4.1, SMB 3.1.1). GMAC is
+    /// AES-GCM with no plaintext and the message as additional authenticated data; the 16-byte GCM tag
+    /// is the signature.
+    /// </summary>
+    public static byte[] AesGmac(byte[] key, byte[] message, byte[] nonce)
+    {
+        var tag = new byte[SignatureLength];
+        using var gcm = new AesGcm(Fit16(key), SignatureLength);
+        gcm.Encrypt(nonce, ReadOnlySpan<byte>.Empty, Span<byte>.Empty, tag, message);
+        return tag;
+    }
+
+    /// <summary>
+    /// The 12-byte AES-GMAC nonce (MS-SMB2 3.1.4.1): the 8-byte MessageId, then a little-endian 32-bit
+    /// value whose bit 0 is the server-to-client direction and bit 1 flags an SMB2 CANCEL request.
+    /// </summary>
+    private static byte[] GmacNonce(byte[] message, bool serverToClient)
+    {
+        var nonce = new byte[12];
+        Array.Copy(message, 24, nonce, 0, 8); // MessageId (header offset 24, 8 bytes LE)
+        uint tail = 0;
+        if (serverToClient)
+        {
+            tail |= 0x1;
+        }
+
+        // SMB2 Command is a little-endian ushort at header offset 12; CANCEL is 0x000C.
+        ushort command = (ushort)(message[12] | (message[13] << 8));
+        if (command == (ushort)Smb2Command.Cancel)
+        {
+            tail |= 0x2;
+        }
+
+        nonce[8] = (byte)(tail & 0xFF);
+        nonce[9] = (byte)((tail >> 8) & 0xFF);
+        nonce[10] = (byte)((tail >> 16) & 0xFF);
+        nonce[11] = (byte)((tail >> 24) & 0xFF);
+        return nonce;
     }
 
     /// <summary>AES-128-CMAC (RFC 4493).</summary>

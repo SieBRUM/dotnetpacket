@@ -41,9 +41,11 @@ A realistic, **signed**, modern-Windows-style stack, validated end-to-end agains
 
 - **SMB 2/3** — `NEGOTIATE` with the full modern-Windows set of 3.1.1 negotiate contexts (preauth
   integrity, encryption, compression, netname, signing — five, where impacket sends two), NTLMv2 `SESSION_SETUP` (SPNEGO + MIC),
-  SP800-108 KDF + AES-CMAC message signing, **SMB3 session encryption** (AES-128/256-CCM/GCM
+  SP800-108 KDF + message signing in **AES-CMAC and AES-GMAC** (following the server's negotiated
+  choice, as a Win11 session does), **SMB3 session encryption** (AES-128/256-CCM/GCM
   `TRANSFORM_HEADER`, so it talks to `encrypt = required` shares), `TREE_CONNECT`,
-  `CREATE/READ/WRITE/CLOSE`, `QUERY_DIRECTORY`, `QUERY_INFO`, `SET_INFO`, `IOCTL`.
+  `CREATE/READ/WRITE/CLOSE` with Windows-style **create contexts** (MxAc + QFid on a file open,
+  where impacket sends none), `QUERY_DIRECTORY`, `QUERY_INFO`, `SET_INFO`, `IOCTL`.
 - **DCERPC** (MSRPC) over both named pipes (`ncacn_np`) and TCP (`ncacn_ip_tcp`), with
   NTLMSSP-authenticated **sign & seal**, an NDR marshaller, and clients for `srvsvc`, `wkssvc`,
   `lsarpc`, `lsat`, `samr`, `svcctl`, `winreg`, `tsch`, `mgmt`, `epm`, `drsuapi`.

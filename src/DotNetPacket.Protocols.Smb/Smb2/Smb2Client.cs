@@ -127,6 +127,7 @@ public sealed class Smb2Client : IDisposable
     private byte[]? _signingKey;
     private Smb2Dialect _dialect;
     private ushort _cipher;             // the cipher the server selected (0 = encryption not negotiated)
+    private ushort _signingAlgo = Smb2SigningAlgorithm.AesCmac; // signing algorithm the server selected
     private Smb2Transform? _transform;  // set once SMB3 encryption is active for the session
     private string _host = string.Empty;
 
@@ -201,6 +202,7 @@ public sealed class Smb2Client : IDisposable
         response.Unpack(responseBytes);
         _dialect = response.DialectRevision;
         _cipher = response.Cipher;
+        _signingAlgo = response.SigningAlgorithm;
 
         // Begin the SMB 3.1.1 preauth-integrity chain over negotiate req + resp.
         _preauthHash = Smb2Crypto.PreauthUpdate(_preauthHash, requestBytes);
@@ -446,7 +448,7 @@ public sealed class Smb2Client : IDisposable
         // An encrypted session authenticates each response via the TRANSFORM_HEADER's AEAD tag (already
         // verified on decrypt), so the inner PDU is not CMAC-signed — treat decryption as the proof.
         bool signatureValid = _transform is not null
-            || (_signingKey is not null && Smb2Crypto.Verify(_signingKey, response));
+            || (_signingKey is not null && Smb2Crypto.Verify(_signingKey, response, _signingAlgo));
 
         return new Smb2TreeConnectResult
         {
@@ -492,7 +494,8 @@ public sealed class Smb2Client : IDisposable
         string path,
         Smb2AccessMask access = Smb2AccessMask.FileGenericRead,
         Smb2CreateDisposition disposition = Smb2CreateDisposition.Open,
-        Smb2CreateOptions options = Smb2CreateOptions.NonDirectoryFile)
+        Smb2CreateOptions options = Smb2CreateOptions.NonDirectoryFile,
+        bool fileCreateContexts = true)
     {
         var body = new Smb2CreateRequest
         {
@@ -500,6 +503,11 @@ public sealed class Smb2Client : IDisposable
             DesiredAccess = access,
             CreateDisposition = disposition,
             CreateOptions = options,
+            // A real client sends MxAc + QFid on a file/disk open. On a named-pipe open (DCERPC over
+            // IPC$) those disk-oriented contexts don't belong, so the pipe transport opts out and its
+            // bytes stay as before.
+            RequestMaximalAccess = fileCreateContexts,
+            RequestOnDiskId = fileCreateContexts,
         };
 
         (byte[] response, Smb2Header header) = Exchange(Smb2Command.Create, treeId, body.Pack());
@@ -666,9 +674,15 @@ public sealed class Smb2Client : IDisposable
     }
 
     /// <summary>Opens a file, reads it in full (looping over READ), and closes it.</summary>
-    public byte[] ReadFile(uint treeId, string path)
+    public byte[] ReadFile(uint treeId, string path) => ReadFile(treeId, path, out _);
+
+    /// <summary>
+    /// Reads a whole file, also returning the CREATE result (so callers can observe the server's
+    /// create-context responses — MxAc maximal access, QFid on-disk id).
+    /// </summary>
+    public byte[] ReadFile(uint treeId, string path, out Smb2CreateResult create)
     {
-        Smb2CreateResult create = Create(treeId, path);
+        create = Create(treeId, path);
         if (!create.Succeeded)
         {
             throw new IOException($"CREATE failed for '{path}': {NtStatus.Describe(create.Status)}");
@@ -821,7 +835,7 @@ public sealed class Smb2Client : IDisposable
             return _transform.Encrypt(message);
         }
 
-        return _signingKey is null ? message : Smb2Crypto.Sign(_signingKey, message);
+        return _signingKey is null ? message : Smb2Crypto.Sign(_signingKey, message, _signingAlgo);
     }
 
     private static byte[] Assemble(Smb2Header header, byte[] body)

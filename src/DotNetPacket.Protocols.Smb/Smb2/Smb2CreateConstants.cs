@@ -112,3 +112,29 @@ public enum Smb2FileAttributes : uint
     NotContentIndexed = 0x00002000,
     Encrypted = 0x00004000,
 }
+
+/// <summary>
+/// SMB2 CREATE context tag names (MS-SMB2 2.2.13.2). Each is the 4-char ASCII tag a real client
+/// puts in the context Name field, held here as a big-endian 32-bit value so writing it as a BE
+/// uint reproduces the on-the-wire bytes (e.g. 0x4D784163 -> "MxAc"). impacket defines these but its
+/// examples send no create contexts at all — see docs/WIRE_DIFF.md.
+/// </summary>
+public static class Smb2CreateContextTag
+{
+    /// <summary>"DH2Q" — SMB2_CREATE_DURABLE_HANDLE_REQUEST_V2.</summary>
+    public const uint DurableHandleRequestV2 = 0x44483251;
+
+    /// <summary>"MxAc" — SMB2_CREATE_QUERY_MAXIMAL_ACCESS_REQUEST.</summary>
+    public const uint QueryMaximalAccessRequest = 0x4D784163;
+
+    /// <summary>"QFid" — SMB2_CREATE_QUERY_ON_DISK_ID.</summary>
+    public const uint QueryOnDiskId = 0x51466964;
+}
+
+/// <summary>SMB2_CREATE_DURABLE_HANDLE_REQUEST_V2 Flags (MS-SMB2 2.2.13.2.11).</summary>
+[Flags]
+public enum Smb2DurableHandleV2Flags : uint
+{
+    None = 0x00000000,
+    Persistent = 0x00000002,
+}

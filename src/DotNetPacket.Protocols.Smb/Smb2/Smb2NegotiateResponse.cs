@@ -54,6 +54,13 @@ public sealed class Smb2NegotiateResponse : NetStructure
     /// </summary>
     public ushort Cipher { get; private set; }
 
+    /// <summary>
+    /// The signing algorithm the server selected from our SMB2_SIGNING_CAPABILITIES context
+    /// (<see cref="Smb2SigningAlgorithm"/>), or <see cref="Smb2SigningAlgorithm.AesCmac"/> when the
+    /// server returned no signing context (the pre-3.1.1 default we must then use).
+    /// </summary>
+    public ushort SigningAlgorithm { get; private set; } = Smb2SigningAlgorithm.AesCmac;
+
     public override void Unpack(ByteReader reader)
     {
         reader.Position += Smb2Header.Size; // skip the SMB2 header
@@ -101,6 +108,11 @@ public sealed class Smb2NegotiateResponse : NetStructure
             {
                 reader.ReadUInt16();          // CipherCount (the server returns exactly one)
                 Cipher = reader.ReadUInt16(); // the selected cipher
+            }
+            else if (type == Smb2NegotiateContextType.SigningCapabilities && dataLength >= 4)
+            {
+                reader.ReadUInt16();                   // SigningAlgorithmCount (server returns one)
+                SigningAlgorithm = reader.ReadUInt16(); // the selected signing algorithm
             }
 
             // Advance to the next context, 8-byte aligned from the SMB2 header start.

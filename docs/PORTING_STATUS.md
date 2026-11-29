@@ -65,8 +65,24 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
       tamper-rejection unit tests; validated live against Samba with `smb encrypt = required` (AES-128-GCM
       session; `smb2-ls sysvol` works sealed, fails plaintext). (SMB 3.0/3.0.2 use different key-derivation
       labels — only the 3.1.1 derivation is implemented, matching the rest of the stack.)
-- [ ] CREATE contexts (DHnQ / MxAc / QFid) — Windows sends them (realism gap)
-- [ ] SMB 2.x / 3.0.x signing variants (HMAC-SHA256 / 3.0 KDF) — only 3.1.1 implemented
+- [x] CREATE contexts (MxAc / QFid / DH2Q) — a real client sends these on an open; `Smb2CreateRequest`
+      now appends **MxAc** (SMB2_CREATE_QUERY_MAXIMAL_ACCESS_REQUEST) and **QFid**
+      (SMB2_CREATE_QUERY_ON_DISK_ID) on every file open, 8-byte aligned, in Windows order, and parses
+      the server's MxAc (effective access) / QFid (on-disk id) response contexts. **DH2Q**
+      (SMB2_CREATE_DURABLE_HANDLE_REQUEST_V2) is implemented but off by default (a real client only
+      pairs it with a lease/oplock — see REALISM.md). impacket's examples send **no** create contexts.
+      Named-pipe (DCERPC) opens opt out, keeping those bytes unchanged. Validated live against Samba
+      (tshark dissects MxAc+QFid cleanly; the open returns MaximalAccess 0x001f01ff + an on-disk id).
+      Lease context (RqLs) still open. See the 2026-11-29 wire note.
+- [x] SMB 3.1.1 **AES-128-GMAC signing** — implemented (`Smb2Crypto.AesGmac` + the MS-SMB2 3.1.4.1
+      nonce), selected when the server picks AES-GMAC from our SMB2_SIGNING_CAPABILITIES context.
+      **This also fixes a regression:** since v0.23.0 we advertised AES-GMAC first but signed with
+      CMAC, so against a server that honours the signing context (this Samba build does) every signed
+      operation failed with a bad signature. Now the negotiated algorithm is parsed from the response
+      and signing dispatches to GMAC or CMAC. Validated live (GMAC-signed CREATE/READ/CLOSE and signed
+      DCERPC-over-SMB both succeed against Samba). See the 2026-11-29 wire note.
+- [ ] SMB 2.x / 3.0.x signing variants (HMAC-SHA256 / 3.0 KDF) — only the 3.1.1 signing keys
+      (AES-CMAC + AES-GMAC) are implemented
 - [ ] SMB1 command parameter/data blocks — only if studying legacy/SMB1 traffic
 
 ### NTLM (`DotNetPacket.Protocols.Ntlm`)
@@ -1475,3 +1491,33 @@ captures here (what differs, why, and whether it is detection-relevant).
   SMB+DCERPC message sequence; `-debug smb2-negotiate` hex-dumps the request), and a run with no flag
   emits zero trace lines. 319 tests pass. Not an impacket parity item (impacket's `-debug` is Python
   logging); this is DotNetPacket's own inspectability aid.
+
+- **2026-11-29 — SMB2 CREATE contexts + AES-128-GMAC signing (realism + a regression fix).**
+  Two linked SMB2 realism items, validated live against Samba 4.19.
+
+  *CREATE contexts.* A modern Windows client attaches create contexts to an open (MS-SMB2 2.2.13.2);
+  `Smb2CreateRequest` now appends **MxAc** (QUERY_MAXIMAL_ACCESS) and **QFid** (QUERY_ON_DISK_ID) on
+  every file open — 8-byte aligned, in Windows order — and `Smb2CreateResponse` parses the server's
+  MxAc (effective-access mask) and QFid (on-disk FileId/VolumeId) response contexts. **DH2Q**
+  (DURABLE_HANDLE_REQUEST_V2) is implemented but off by default: a real client only sends it paired
+  with a lease/batch-oplock (the server ignores it otherwise, MS-SMB2 3.3.5.9.10), so shipping it
+  alone would be an unrealistic combination. Named-pipe (DCERPC-over-IPC$) opens opt out of the
+  disk-oriented contexts, so that surface's bytes are unchanged. **Divergence:** stock impacket's
+  examples send a CREATE with **no** create contexts at all; DotNetPacket sends MxAc+QFid like
+  Windows. `smb2-cat` now prints the returned MaximalAccess + on-disk id. Validated live: tshark
+  dissects the two contexts cleanly (Tags "MxAc"/"QFid", chain offsets correct, no malformed fields),
+  and the open returns MaximalAccess `0x001f01ff` + an on-disk FileId.
+
+  *AES-128-GMAC signing.* Implementing the create contexts surfaced a latent **regression** from the
+  v0.23.0 SIGNING_CAPABILITIES work: we advertised AES-GMAC *first* but still signed with AES-CMAC, so
+  a server that honours the signing context (this Samba build selects `sign_algo_id=2`, AES-GMAC)
+  rejected every signed PDU — "Bad SMB2 (sign_algo_id=2) signature", STATUS_ACCESS_DENIED on the tree
+  connect. Fixed by implementing AES-128-GMAC signing (`Smb2Crypto.AesGmac`: AES-GCM with no plaintext
+  and the message as AAD, the 16-byte tag as the signature; nonce = MessageId + a direction/cancel
+  word per MS-SMB2 3.1.4.1) and parsing the server's selected signing algorithm from the NEGOTIATE
+  response's SIGNING_CAPABILITIES context, so signing dispatches to GMAC or CMAC accordingly. impacket
+  implements only CMAC and never advertises the signing context, which is why it was never bitten.
+  Validated live: a GMAC-signed CREATE/READ/CLOSE reads a file, and a signed `rpc-passpol` (DCERPC
+  over the SMB pipe) returns the full policy — both over an AES-GMAC session. Known-answer/round-trip
+  unit tests pin the GMAC sign/verify (MessageId- and direction-bound) and that it differs from CMAC.
+  324 tests pass.

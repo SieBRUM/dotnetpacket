@@ -214,8 +214,19 @@ switch (args[0])
             return 1;
         }
 
-        byte[] content = client.ReadFile(tree.TreeId, path);
+        byte[] content = client.ReadFile(tree.TreeId, path, out Smb2CreateResult open);
         client.TreeDisconnect(tree.TreeId);
+
+        // A real client sends MxAc + QFid create contexts on the open; show what the server returned.
+        if (open.Response.MaximalAccess is uint mxac)
+        {
+            Console.WriteLine($"MaximalAccess (MxAc context): 0x{mxac:x8}");
+        }
+
+        if (open.Response.OnDiskFileId is { } odid)
+        {
+            Console.WriteLine($"On-disk FileId (QFid context): {Hex.ToHexString(odid)}");
+        }
 
         Console.WriteLine($@"Read \\{host}\{share}\{path} ({content.Length} bytes, signing={(login.Signed ? "on" : "off")}):");
         Console.WriteLine("--------");

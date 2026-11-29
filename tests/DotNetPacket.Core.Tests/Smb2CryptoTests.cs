@@ -48,6 +48,36 @@ public class Smb2CryptoTests
     }
 
     [Fact]
+    public void GmacSign_RoundTrips_AndDependsOnMessageIdAndDirection()
+    {
+        // A token SMB2 header: ProtocolId + a MessageId at offset 24.
+        var message = new byte[128];
+        message[0] = 0xFE;
+        message[24] = 0x07; // MessageId = 7
+        byte[] key = Hex("000102030405060708090a0b0c0d0e0f");
+
+        byte[] signed = Smb2Crypto.Sign(key, message, Smb2SigningAlgorithm.AesGmac);
+        Assert.Equal((byte)Smb2HeaderFlags.Signed, (byte)(signed[16] & (byte)Smb2HeaderFlags.Signed));
+        Assert.Contains(signed[48..64], b => b != 0);
+
+        // Verify uses the server-to-client nonce, so a client-signed request must NOT verify as a
+        // response, and must verify when we check it with the same (client) direction via re-signing.
+        Assert.False(Smb2Crypto.Verify(key, signed, Smb2SigningAlgorithm.AesGmac)); // response-direction nonce
+        byte[] reSigned = Smb2Crypto.Sign(key, signed, Smb2SigningAlgorithm.AesGmac);
+        Assert.Equal(signed[48..64], reSigned[48..64]); // deterministic for the same message/direction
+
+        // The signature is bound to the MessageId (changing it changes the tag).
+        var other = (byte[])message.Clone();
+        other[24] = 0x08;
+        byte[] signedOther = Smb2Crypto.Sign(key, other, Smb2SigningAlgorithm.AesGmac);
+        Assert.NotEqual(Hex(signed[48..64]), Hex(signedOther[48..64]));
+
+        // GMAC and CMAC over the same message give different signatures (distinct algorithms).
+        byte[] cmac = Smb2Crypto.Sign(key, message);
+        Assert.NotEqual(Hex(cmac[48..64]), Hex(signed[48..64]));
+    }
+
+    [Fact]
     public void Preauth_IsOrderDependent()
     {
         byte[] start = Smb2Crypto.PreauthInit();

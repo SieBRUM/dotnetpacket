@@ -22,6 +22,155 @@ public class Smb2CreateRequestTests
     }
 }
 
+public class Smb2CreateContextTests
+{
+    // Walk the create-context chain out of a packed CREATE *body* (no SMB2 header prepended).
+    // Returns each context's (tag, data); asserts each starts 8-byte aligned from the header start.
+    private static List<(uint Tag, byte[] Data)> WalkContexts(byte[] body)
+    {
+        uint offset = BitConverter.ToUInt32(body, 48);  // CreateContextsOffset (from header start)
+        uint length = BitConverter.ToUInt32(body, 52);  // CreateContextsLength
+        var result = new List<(uint, byte[])>();
+        if (offset == 0 || length == 0)
+        {
+            return result;
+        }
+
+        int pos = (int)offset - Smb2Header.Size;         // into the header-less body
+        while (true)
+        {
+            Assert.Equal(0, (Smb2Header.Size + pos) % 8); // 8-byte aligned from the header
+            uint next = BitConverter.ToUInt32(body, pos);
+            ushort nameOffset = BitConverter.ToUInt16(body, pos + 4);
+            ushort nameLength = BitConverter.ToUInt16(body, pos + 6);
+            // pos + 8 is the 2-byte Reserved field.
+            ushort dataOffset = BitConverter.ToUInt16(body, pos + 10);
+            uint dataLength = BitConverter.ToUInt32(body, pos + 12);
+            Assert.Equal(4, nameLength);
+            // Tag is 4 ASCII bytes, big-endian value.
+            uint tag = (uint)((body[pos + nameOffset] << 24) | (body[pos + nameOffset + 1] << 16) |
+                              (body[pos + nameOffset + 2] << 8) | body[pos + nameOffset + 3]);
+            byte[] data = dataLength == 0
+                ? Array.Empty<byte>()
+                : body[(pos + dataOffset)..(pos + dataOffset + (int)dataLength)];
+            result.Add((tag, data));
+            if (next == 0)
+            {
+                break;
+            }
+
+            pos += (int)next;
+        }
+
+        return result;
+    }
+
+    [Fact]
+    public void Default_SendsMxAcThenQFid_NoData()
+    {
+        byte[] body = new Smb2CreateRequest { Path = "readme.txt" }.Pack();
+
+        uint offset = BitConverter.ToUInt32(body, 48);
+        Assert.NotEqual(0u, offset);
+        Assert.Equal(0u, offset % 8); // context list is 8-byte aligned
+
+        List<(uint Tag, byte[] Data)> ctx = WalkContexts(body);
+        Assert.Equal(
+            new[] { Smb2CreateContextTag.QueryMaximalAccessRequest, Smb2CreateContextTag.QueryOnDiskId },
+            ctx.Select(c => c.Tag).ToArray());
+        Assert.All(ctx, c => Assert.Empty(c.Data)); // MxAc + QFid carry no request data
+    }
+
+    [Fact]
+    public void DurableHandleV2_WhenEnabled_LeadsWith32ByteData_AndCreateGuid()
+    {
+        var guid = new byte[16];
+        guid[0] = 0xAB;
+        guid[15] = 0xCD;
+        byte[] body = new Smb2CreateRequest
+        {
+            Path = "f",
+            RequestDurableHandleV2 = true,
+            DurableCreateGuid = guid,
+        }.Pack();
+
+        List<(uint Tag, byte[] Data)> ctx = WalkContexts(body);
+        Assert.Equal(
+            new[]
+            {
+                Smb2CreateContextTag.DurableHandleRequestV2,
+                Smb2CreateContextTag.QueryMaximalAccessRequest,
+                Smb2CreateContextTag.QueryOnDiskId,
+            },
+            ctx.Select(c => c.Tag).ToArray());
+
+        byte[] dh2q = ctx[0].Data;
+        Assert.Equal(32, dh2q.Length);
+        Assert.Equal(0u, BitConverter.ToUInt32(dh2q, 0));  // Timeout
+        Assert.Equal(0u, BitConverter.ToUInt32(dh2q, 4));  // Flags
+        Assert.Equal(guid, dh2q[16..32]);                  // CreateGuid echoes back
+    }
+
+    [Fact]
+    public void ContextsDisabled_EmitsNone()
+    {
+        byte[] body = new Smb2CreateRequest
+        {
+            Path = "readme.txt",
+            RequestMaximalAccess = false,
+            RequestOnDiskId = false,
+        }.Pack();
+
+        Assert.Equal(0u, BitConverter.ToUInt32(body, 48)); // CreateContextsOffset
+        Assert.Equal(0u, BitConverter.ToUInt32(body, 52)); // CreateContextsLength
+    }
+
+    [Fact]
+    public void Response_ParsesMaximalAccessAndOnDiskId()
+    {
+        // Build a CREATE response carrying MxAc + QFid response contexts and confirm both are lifted.
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteBytes(new byte[Smb2Header.Size]);
+        w.WriteUInt16(89); w.WriteByte(0); w.WriteByte(0);
+        w.WriteUInt32(1);                       // CreateAction
+        for (int i = 0; i < 5; i++) w.WriteUInt64(0); // 4 filetimes + AllocationSize
+        w.WriteUInt64(123);                     // EndOfFile
+        w.WriteUInt32(0x80);                    // FileAttributes
+        w.WriteUInt32(0);                       // Reserved2
+        w.WriteBytes(new byte[16]);             // FileId
+
+        // Contexts start right after the CREATE response fixed part (header 64 + 88 = 152, 8-aligned).
+        int contextsStart = Smb2Header.Size + 88;
+        w.WriteUInt32((uint)contextsStart);     // CreateContextsOffset
+        // Two contexts: MxAc (Next=40) then QFid (Next=0).
+        var cw = new ByteWriter(ByteOrder.Little);
+        // MxAc: header(16) + name(4)+pad(4) + data(8) = 32, padded to 40.
+        cw.WriteUInt32(40); cw.WriteUInt16(16); cw.WriteUInt16(4); cw.WriteUInt16(0); cw.WriteUInt16(24); cw.WriteUInt32(8);
+        cw.WriteUInt32(Smb2CreateContextTag.QueryMaximalAccessRequest, ByteOrder.Big);
+        cw.WriteBytes(new byte[4]);             // name pad
+        cw.WriteUInt32(0);                      // QueryStatus
+        cw.WriteUInt32(0x001F01FF);             // MaximalAccess
+        cw.WriteBytes(new byte[8]);             // pad 32 -> 40
+        // QFid: header(16) + name(4)+pad(4) + data(32) = 56.
+        cw.WriteUInt32(0); cw.WriteUInt16(16); cw.WriteUInt16(4); cw.WriteUInt16(0); cw.WriteUInt16(24); cw.WriteUInt32(32);
+        cw.WriteUInt32(Smb2CreateContextTag.QueryOnDiskId, ByteOrder.Big);
+        cw.WriteBytes(new byte[4]);             // name pad
+        var diskId = new byte[32];
+        diskId[0] = 0x11; diskId[8] = 0x22;     // FileId[0]=0x11, VolumeId[0]=0x22
+        cw.WriteBytes(diskId);
+        byte[] contexts = cw.ToArray();
+        w.WriteUInt32((uint)contexts.Length);   // CreateContextsLength
+        w.WriteBytes(contexts);
+
+        var response = new Smb2CreateResponse();
+        response.Unpack(w.ToArray());
+
+        Assert.Equal(0x001F01FFu, response.MaximalAccess);
+        Assert.Equal(0x11, response.OnDiskFileId![0]);
+        Assert.Equal(0x22, response.OnDiskVolumeId![0]);
+    }
+}
+
 public class Smb2ReadRequestTests
 {
     [Fact]

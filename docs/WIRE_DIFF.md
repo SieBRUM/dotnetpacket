@@ -70,6 +70,34 @@ client that omits SIGNING_CAPABILITIES). Verified no crypto regression: the prea
 hash folds in the new context bytes automatically, so the signed SESSION_SETUP and a sealed
 `smb2-ls sysvol` (keys derived from that hash) still succeed.
 
+### SMB2 CREATE contexts on a file open (`smb2-cat`) — 2026-11-29
+
+A modern Windows client attaches create contexts to a CREATE that opens a file (MS-SMB2 2.2.13.2).
+Captured against the same Samba share, dissected with `tshark -O smb2`:
+
+| CREATE create-context | DotNetPacket (.NET) | stock impacket | Note |
+| --- | --- | --- | --- |
+| SMB2_CREATE_QUERY_MAXIMAL_ACCESS_REQUEST ("MxAc") | sent (0-length data) | **not sent** | **impacket tell** — Windows asks for effective access on the open |
+| SMB2_CREATE_QUERY_ON_DISK_ID ("QFid") | sent | **not sent** | **impacket tell** — Windows asks for the on-disk FileId/VolumeId |
+| SMB2_CREATE_DURABLE_HANDLE_REQUEST_V2 ("DH2Q") | available, **off by default** (needs a lease/oplock to be realistic) | not sent | Windows sends it with a lease; shipping it alone would be an unrealistic combination |
+| `CreateContextsLength` | non-zero (two contexts) | **0** (no contexts) | the discriminator |
+
+impacket's `createFile`/`smbclient` send a CREATE with an empty context list; DotNetPacket sends
+MxAc + QFid like Windows, so a detection keying on "file open with no create contexts" flags impacket
+but not a real client. The server's MxAc/QFid **response** contexts are parsed (`smb2-cat` prints the
+MaximalAccess mask and on-disk id). Named-pipe opens (DCERPC over IPC$) deliberately omit these
+disk-oriented contexts, matching how Windows opens a pipe.
+
+### SMB2 signing algorithm — AES-GMAC vs AES-CMAC — 2026-11-29
+
+| Aspect | DotNetPacket (.NET) | stock impacket | Note |
+| --- | --- | --- | --- |
+| SIGNING_CAPABILITIES offered | AES-GMAC, AES-CMAC | **none** (context not sent) | impacket never negotiates a signing algorithm |
+| Signing algorithm used | **AES-128-GMAC** when the server selects it, else AES-128-CMAC | always AES-128-CMAC | a server that honours the context picks GMAC for DotNetPacket, CMAC for impacket — an observable per-session difference, and DotNetPacket matches what a Win11/Server-2022 session uses |
+
+(DotNetPacket implements both GMAC and CMAC and follows the server's selection; impacket implements
+only CMAC, which is consistent with it not advertising the context.)
+
 ### NTLMSSP (inside SESSION_SETUP)
 
 | Field | DotNetPacket (.NET) | stock impacket | Note |

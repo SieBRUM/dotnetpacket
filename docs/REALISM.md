@@ -70,8 +70,18 @@ given study.
 
 - NTLMv2 inside SPNEGO is implemented with a Windows-like flag set, a version
   block, the server's echoed target info, a message MIC, and the SPNEGO
-  mechListMIC. SMB 3.1.1 message signing (preauth integrity + SP800-108 KDF +
-  AES-CMAC) is implemented and validated against a signing-mandatory server.
+  mechListMIC. SMB 3.1.1 message signing (preauth integrity + SP800-108 KDF)
+  is implemented for **both** AES-128-CMAC and AES-128-GMAC, and the client follows
+  the algorithm the server selects from the SMB2_SIGNING_CAPABILITIES negotiate
+  context (a Win11/Server-2022 session uses AES-GMAC). Validated against a
+  signing-mandatory server. Note: advertise a signing algorithm only if it is
+  implemented — offering AES-GMAC while signing with CMAC makes every signed PDU
+  fail on a server that honours the context.
+- **CREATE create contexts.** A real client attaches create contexts to a file
+  open; `Smb2CreateRequest` sends MxAc (maximal access) + QFid (on-disk id) like
+  Windows. DH2Q (durable handle v2) is available but off by default because a real
+  client only sends it with a lease/oplock — offering it alone is exactly the kind
+  of "invented combination" to avoid. A lease context (RqLs) is still a gap.
 - Remaining auth realism gaps (each a potential discriminator): NTLM
   `NEGOTIATE_KEY_EXCH` + RC4-sealed GSS signing is not done (dropped to keep the
   mechListMIC deterministic); the AUTHENTICATE target info omits Windows'

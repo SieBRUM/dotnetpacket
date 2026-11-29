@@ -32,7 +32,8 @@ public sealed class SmbPipeTransport : IDcerpcTransport
             pipeName,
             PipeAccess,
             Smb2CreateDisposition.Open,
-            Smb2CreateOptions.NonDirectoryFile);
+            Smb2CreateOptions.NonDirectoryFile,
+            fileCreateContexts: false); // named-pipe open: no disk-oriented MxAc/QFid contexts
 
         if (!create.Succeeded)
         {
