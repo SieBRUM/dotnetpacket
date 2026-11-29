@@ -37,7 +37,13 @@ Treat this as a hard requirement when porting anything that goes on the wire.
 4. **Sequence and pacing look like a session, not a script.**
    MessageId increments, credit request/charge values, and the request/response
    cadence should resemble a real client's. Avoid firing structurally valid but
-   behaviorally odd sequences unless that is the thing under study.
+   behaviorally odd sequences unless that is the thing under study. The SMB2
+   client runs a real **credit window** (implemented 2026-11-29): it charges
+   multiple credits for large READ/WRITE/IOCTL (MS-SMB2 3.1.5.2), advances
+   MessageId by the charge, and ramps CreditRequest to keep a window topped up —
+   not a flat CreditCharge/CreditRequest of 1. Large reads use ~1 MiB chunks, so
+   the read pattern looks like Windows (a few big reads) rather than a tool
+   streaming 64 KiB at a time.
 
 5. **No evasion.** Realism here means *indistinguishable from a normal client*,
    never *engineered to defeat a sensor*. If a change's purpose is to dodge

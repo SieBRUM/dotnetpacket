@@ -184,6 +184,21 @@ public class Smb2NegotiateRequestTests
     }
 }
 
+public class Smb2CreditTests
+{
+    [Theory]
+    [InlineData(0, 1)]       // no data payload -> 1 credit
+    [InlineData(1, 1)]
+    [InlineData(65536, 1)]   // exactly 64 KiB -> 1
+    [InlineData(65537, 2)]   // one byte over -> 2
+    [InlineData(131072, 2)]  // 128 KiB -> 2
+    [InlineData(1048576, 16)]// 1 MiB -> 16
+    public void CreditCharge_FollowsLargeMtuFormula(int payloadBytes, int expected)
+    {
+        Assert.Equal((ushort)expected, Smb2Client.CreditChargeForPayload(payloadBytes));
+    }
+}
+
 public class Smb2NegotiateResponseTests
 {
     [Fact]

@@ -93,7 +93,7 @@ src/
     Smb2/Smb2CreateConstants.cs    #   access mask, disposition, options, file attributes
     Smb2/Smb2Crypto.cs             #   preauth integrity, SP800-108 KDF, AES-CMAC + AES-GMAC signing (server-selected), cipher-key derivation
     Smb2/Smb2Transform.cs          #   SMB3 TRANSFORM_HEADER: AES-128/256-CCM/GCM message encryption (encrypt=required shares)
-    Smb2/Smb2Client.cs             #   full session: NEGOTIATE..SESSION_SETUP..TREE_CONNECT..READ/WRITE/IOCTL (+ relay-client token methods)
+    Smb2/Smb2Client.cs             #   full session: NEGOTIATE..SESSION_SETUP..TREE_CONNECT..READ/WRITE/IOCTL (+ credit model: multi-credit charge + ramping window) (+ relay-client token methods)
     Smb2/Smb2RelayServer.cs        #   ntlmrelayx SMB->SMB relay server + IRelayTarget (lab, owner-authorised)
   DotNetPacket.Protocols.Dcerpc/      # DCERPC (MS-RPCE) over SMB named pipes
     DcerpcConstants.cs             #   PDU types, flags, NDR syntax, well-known interfaces

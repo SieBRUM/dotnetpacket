@@ -98,6 +98,19 @@ disk-oriented contexts, matching how Windows opens a pipe.
 (DotNetPacket implements both GMAC and CMAC and follows the server's selection; impacket implements
 only CMAC, which is consistent with it not advertising the context.)
 
+### SMB2 credit model — charge/request per PDU (`smb2-cat` of a large file) — 2026-11-29
+
+| Aspect | DotNetPacket (.NET) | stock impacket | Note |
+| --- | --- | --- | --- |
+| CreditCharge on large READ/WRITE/IOCTL | `1 + (payload-1)/65536` (e.g. 16 for a 1 MiB read) | same (multi-credit) | both follow MS-SMB2 3.1.5.2 and Windows; DotNetPacket **previously sent 1** (a tell and, on large-MTU, a protocol error) — now closed |
+| CreditRequest | ramps to keep a window (NEGOTIATE 1 → SESSION_SETUP 127 → maintain ~128) | ramps to 127 after the first few PDUs | both ramp like a real client; DotNetPacket previously sent a flat 1 |
+| READ chunk size | up to 1 MiB (capped by MaxReadSize) | up to the negotiated max | a large read is a few big round-trips, like Windows, not many 64 KiB reads |
+
+The old flat `CreditCharge=1` / `CreditRequest=1` was a DotNetPacket-specific signature (and wrong on a
+large-MTU connection). The model now converges with both impacket and Windows. Captured live: a 2 MB
+`smb2-cat` read dissects as READ CreditCharge 16 then 15 with the per-PDU CreditRequest ramping
+(`smb2.credit.charge` / `smb2.credits.requested`).
+
 ### NTLMSSP (inside SESSION_SETUP)
 
 | Field | DotNetPacket (.NET) | stock impacket | Note |

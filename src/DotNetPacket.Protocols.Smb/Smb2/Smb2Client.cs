@@ -131,6 +131,52 @@ public sealed class Smb2Client : IDisposable
     private Smb2Transform? _transform;  // set once SMB3 encryption is active for the session
     private string _host = string.Empty;
 
+    // --- SMB2 credit model (MS-SMB2 3.2.4.1.2 / 3.1.5.2) ---
+    // Real clients run a credit window: each request charges credits (more for large transfers) and
+    // asks the server to replenish, keeping a healthy number outstanding. impacket ramps its request
+    // to 127; a flat CreditRequest of 1 (and CreditCharge of 1 on a large op) is both a tell and, on a
+    // large-MTU connection, a protocol error. We track the granted window and charge/request properly.
+    private int _creditWindow;                     // credits granted by the server, not yet consumed
+    private const int CreditTargetWindow = 128;    // the window a modern client keeps topped up
+    private uint _maxReadSize = 65536;             // server-advertised caps (from NEGOTIATE)
+    private uint _maxWriteSize = 65536;
+
+    /// <summary>The number of credits currently granted to this connection (observability).</summary>
+    public int CreditWindow => _creditWindow;
+
+    /// <summary>
+    /// CreditCharge for a payload of this many bytes (MS-SMB2 3.1.5.2): <c>1 + (len-1)/65536</c>, min 1
+    /// — the number of 64 KiB credit units a request/response of this size consumes on a large-MTU
+    /// connection. Public so the charge rule can be unit-tested.
+    /// </summary>
+    public static ushort CreditChargeForPayload(int payloadBytes) =>
+        (ushort)(payloadBytes <= 0 ? 1 : 1 + (payloadBytes - 1) / 65536);
+
+    // Ask the server to top the window back up toward the target, never requesting fewer than the
+    // credits this request consumes (so a multi-credit op never starves the next one).
+    private ushort CreditRequestFor(ushort charge)
+    {
+        int topUp = Math.Max(charge, CreditTargetWindow - _creditWindow);
+        return (ushort)Math.Clamp(topUp, 1, ushort.MaxValue);
+    }
+
+    // Sets CreditCharge + CreditRequest on an outgoing header and returns the charge.
+    private ushort ApplyCredits(Smb2Header header, int dataPayload = 0)
+    {
+        ushort charge = CreditChargeForPayload(dataPayload);
+        header.CreditCharge = charge;
+        header.CreditRequest = CreditRequestFor(charge);
+        return charge;
+    }
+
+    // After a response: advance the MessageId by the charge (a 0-charge command still consumes one
+    // sequence number) and fold the server's granted credits (the CreditResponse field) into the window.
+    private void AccountCredits(ushort charge, Smb2Header responseHeader)
+    {
+        _messageId += charge == 0 ? 1u : charge;
+        _creditWindow = Math.Max(0, _creditWindow - charge + responseHeader.CreditRequest);
+    }
+
     /// <summary>
     /// Process-wide opt-in to SMB 3.x session encryption (impacket's <c>-force-encryption</c> spirit).
     /// When true and the server negotiated a cipher (SMB 3.1.1), every post-authentication request is
@@ -191,6 +237,8 @@ public sealed class Smb2Client : IDisposable
         {
             Command = (ushort)Smb2Command.Negotiate,
             MessageId = _messageId,
+            // NEGOTIATE carries CreditCharge 0 (MS-SMB2 3.2.4.1.1) but still requests the first credit.
+            CreditRequest = 1,
         };
 
         byte[] requestBytes = Assemble(header, request.Pack());
@@ -198,11 +246,18 @@ public sealed class Smb2Client : IDisposable
         byte[] responseBytes = _transport.ReceiveMessage();
         _messageId++;
 
+        // Seed the credit window with what the server granted, and remember its transfer-size caps.
+        var negResponseHeader = new Smb2Header();
+        negResponseHeader.Unpack(responseBytes);
+        _creditWindow = negResponseHeader.CreditRequest;
+
         var response = new Smb2NegotiateResponse();
         response.Unpack(responseBytes);
         _dialect = response.DialectRevision;
         _cipher = response.Cipher;
         _signingAlgo = response.SigningAlgorithm;
+        if (response.MaxReadSize > 0) _maxReadSize = response.MaxReadSize;
+        if (response.MaxWriteSize > 0) _maxWriteSize = response.MaxWriteSize;
 
         // Begin the SMB 3.1.1 preauth-integrity chain over negotiate req + resp.
         _preauthHash = Smb2Crypto.PreauthUpdate(_preauthHash, requestBytes);
@@ -426,18 +481,17 @@ public sealed class Smb2Client : IDisposable
         {
             Command = (ushort)Smb2Command.TreeConnect,
             MessageId = _messageId,
-            CreditCharge = 1,
-            CreditRequest = 1,
             SessionId = _sessionId,
         };
+        ushort charge = ApplyCredits(header);
 
         byte[] request = SignIfKeyed(Assemble(header, body.Pack()));
         _transport.SendMessage(request);
         byte[] response = ReceiveFinal();
-        _messageId++;
 
         var responseHeader = new Smb2Header();
         responseHeader.Unpack(response);
+        AccountCredits(charge, responseHeader);
 
         var parsed = new Smb2TreeConnectResponse();
         if (responseHeader.Status == NtStatus.Success)
@@ -468,11 +522,10 @@ public sealed class Smb2Client : IDisposable
         {
             Command = (ushort)Smb2Command.TreeDisconnect,
             MessageId = _messageId,
-            CreditCharge = 1,
-            CreditRequest = 1,
             SessionId = _sessionId,
             TreeId = treeId,
         };
+        ushort charge = ApplyCredits(header);
 
         var body = new ByteWriter(ByteOrder.Little);
         body.WriteUInt16(4); // StructureSize
@@ -481,10 +534,10 @@ public sealed class Smb2Client : IDisposable
         byte[] request = SignIfKeyed(Assemble(header, body.ToArray()));
         _transport.SendMessage(request);
         byte[] response = ReceiveFinal();
-        _messageId++;
 
         var responseHeader = new Smb2Header();
         responseHeader.Unpack(response);
+        AccountCredits(charge, responseHeader);
         return responseHeader.Status;
     }
 
@@ -530,7 +583,8 @@ public sealed class Smb2Client : IDisposable
             Length = (uint)length,
         };
 
-        (byte[] response, Smb2Header header) = Exchange(Smb2Command.Read, treeId, body.Pack());
+        // READ charges credits on the expected receive size (the response payload), not the tiny request.
+        (byte[] response, Smb2Header header) = Exchange(Smb2Command.Read, treeId, body.Pack(), length);
         var parsed = new Smb2ReadResponse();
         if (header.Status == NtStatus.Success)
         {
@@ -633,7 +687,7 @@ public sealed class Smb2Client : IDisposable
     public uint Write(uint treeId, byte[] fileId, long offset, byte[] data)
     {
         var body = new Smb2WriteRequest { FileId = fileId, Offset = (ulong)offset, Data = data };
-        (byte[] response, Smb2Header header) = Exchange(Smb2Command.Write, treeId, body.Pack());
+        (byte[] response, Smb2Header header) = Exchange(Smb2Command.Write, treeId, body.Pack(), data.Length);
         if (header.Status != NtStatus.Success)
         {
             return 0;
@@ -663,7 +717,9 @@ public sealed class Smb2Client : IDisposable
             MaxOutputResponse = maxOutput,
         };
 
-        (byte[] response, Smb2Header header) = Exchange(Smb2Command.Ioctl, treeId, body.Pack());
+        // IOCTL charges on the larger of the input and the expected output (MS-SMB2 3.1.5.2).
+        int ioctlPayload = Math.Max(input.Length, (int)maxOutput);
+        (byte[] response, Smb2Header header) = Exchange(Smb2Command.Ioctl, treeId, body.Pack(), ioctlPayload);
         var parsed = new Smb2IoctlResponse();
         if (header.Status == NtStatus.Success || header.Status == NtStatus.BufferOverflow)
         {
@@ -692,7 +748,9 @@ public sealed class Smb2Client : IDisposable
         {
             var data = new List<byte>();
             ulong size = create.Response.EndOfFile;
-            const int chunk = 65536;
+            // Read in large chunks like a real client (up to 1 MiB, capped by the server's MaxReadSize),
+            // which makes each READ charge multiple credits (MS-SMB2 3.1.5.2) — not 64 KiB at a time.
+            int chunk = (int)Math.Min(1024 * 1024u, _maxReadSize == 0 ? 65536u : _maxReadSize);
             long offset = 0;
             while ((ulong)offset < size)
             {
@@ -737,25 +795,24 @@ public sealed class Smb2Client : IDisposable
         return NtStatus.Success;
     }
 
-    private (byte[] Response, Smb2Header Header) Exchange(Smb2Command command, uint treeId, byte[] body)
+    private (byte[] Response, Smb2Header Header) Exchange(Smb2Command command, uint treeId, byte[] body, int dataPayload = 0)
     {
         var header = new Smb2Header
         {
             Command = (ushort)command,
             MessageId = _messageId,
-            CreditCharge = 1,
-            CreditRequest = 1,
             SessionId = _sessionId,
             TreeId = treeId,
         };
+        ushort charge = ApplyCredits(header, dataPayload);
 
         byte[] request = SignIfKeyed(Assemble(header, body));
         _transport.SendMessage(request);
         byte[] response = ReceiveFinal();
-        _messageId++;
 
         var responseHeader = new Smb2Header();
         responseHeader.Unpack(response);
+        AccountCredits(charge, responseHeader);
         return (response, responseHeader);
     }
 
@@ -812,16 +869,18 @@ public sealed class Smb2Client : IDisposable
         {
             Command = (ushort)Smb2Command.SessionSetup,
             MessageId = _messageId,
-            CreditCharge = 1,
-            CreditRequest = 1,
             SessionId = sessionId,
         };
+        ushort charge = ApplyCredits(header);
 
         var body = new Smb2SessionSetupRequest { SecurityBuffer = securityBuffer };
         byte[] request = Assemble(header, body.Pack());
         _transport.SendMessage(request);
         byte[] response = _transport.ReceiveMessage();
-        _messageId++;
+
+        var responseHeader = new Smb2Header();
+        responseHeader.Unpack(response);
+        AccountCredits(charge, responseHeader);
         return (request, response);
     }
 

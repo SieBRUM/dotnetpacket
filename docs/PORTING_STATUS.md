@@ -83,6 +83,15 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
       DCERPC-over-SMB both succeed against Samba). See the 2026-11-29 wire note.
 - [ ] SMB 2.x / 3.0.x signing variants (HMAC-SHA256 / 3.0 KDF) — only the 3.1.1 signing keys
       (AES-CMAC + AES-GMAC) are implemented
+- [x] **SMB2 credit model** (MS-SMB2 3.1.5.2 / 3.2.4.1) — `Smb2Client` tracks the granted credit window
+      and, per request, sets **CreditCharge** = `1 + (payload-1)/65536` (multi-credit on large
+      READ/WRITE/IOCTL; READ charges on the expected receive size) and a **CreditRequest** that tops the
+      window up toward a target (128), ramping like a real client instead of a flat 1. MessageId advances
+      by the charge; the window is seeded from NEGOTIATE and updated from every response. Reads now use
+      up-to-1 MiB chunks (capped by the server's MaxReadSize), so a large read is a few multi-credit
+      round-trips, not many 64 KiB ones. Validated live: a 2 MB read over Samba succeeds with
+      CreditCharge 16/15 and the window ramping (NEGOTIATE req 1 → SESSION_SETUP req 127 → steady), and
+      the DCERPC/IOCTL and encrypted paths still work. Charge-formula unit test. See the 2026-11-29 note.
 - [ ] SMB1 command parameter/data blocks — only if studying legacy/SMB1 traffic
 
 ### NTLM (`DotNetPacket.Protocols.Ntlm`)
@@ -846,10 +855,11 @@ captures here (what differs, why, and whether it is detection-relevant).
   enabled, Capabilities 0x6f fully decoded, and both negotiate contexts parsed
   (Preauth Integrity SHA-512 + 32-byte salt; Encryption AES-128-GCM/CCM). tshark
   computes the Preauth Hash, confirming byte-perfect layout.
-  - _Realism gaps vs. a real Win10/11 client:_ (1) only 2 of ~5 negotiate
-    contexts sent — missing compression, netname, signing; (2) ClientGuid is
-    random per connection rather than a stable machine GUID; (3) CreditCharge /
-    CreditRequest are 0 on NEGOTIATE — confirm against a real client capture.
+  - _Realism gaps vs. a real Win10/11 client:_ (1) the full five negotiate
+    contexts are now sent (closed 2026-11-25); (2) ClientGuid is still random per
+    connection rather than a stable machine GUID; (3) the credit model is now
+    implemented (closed 2026-11-29: CreditCharge 0 on NEGOTIATE, multi-credit on
+    large READ/WRITE/IOCTL, a ramping CreditRequest that maintains a window).
     None are malformed, but each is a potential discriminator worth closing or
     studying.
 - **2026-10-29 — NTLMv2 SMB2 SESSION_SETUP validated against Samba 4.19.**
@@ -1482,8 +1492,8 @@ captures here (what differs, why, and whether it is detection-relevant).
     bodies, netname round-trip). 309 tests pass.
   - **Realism knobs:** every context is a settable property on `Smb2NegotiateRequest`, so a specific
     build's profile (e.g. a pre-2004 Win10 client that omits the signing context, or a Win11 client
-    adding AES-256 ciphers) can be reproduced for a given study. The ClientGuid-stability and
-    CreditCharge/CreditRequest realism gaps noted on 2026-10-29 remain open.
+    adding AES-256 ciphers) can be reproduced for a given study. The CreditCharge/CreditRequest gap
+    noted on 2026-10-29 is closed (2026-11-29); the ClientGuid-stability gap remains open.
 
 - **2026-11-25 — global wire tracing: `-verbose` / `-debug` for every command (tooling).** Added
   `DotNetPacket.Core.Diagnostics.PacketTrace`, an opt-in, process-wide sink that the transports write
@@ -1546,3 +1556,23 @@ captures here (what differs, why, and whether it is detection-relevant).
   against Samba: `smb2-login` returns STATUS_SUCCESS and tshark shows the Type 3 target info as
   NetBIOS/DNS names + Timestamp + Flags + **Target Name: cifs/vm.lab.local** (field
   `ntlmssp.ntlmv2_response.target_name`). Known-bytes unit test pins the pair. 325 tests pass.
+
+- **2026-11-29 — SMB2 credit model (realism + protocol correctness).** `Smb2Client` previously sent a
+  flat CreditCharge=1 / CreditRequest=1 on every PDU. That is both a tell and, on a large-MTU
+  connection, a protocol error: MS-SMB2 3.1.5.2 requires a request/response spanning N*64 KiB to charge
+  N credits. The client now runs a real credit window: it seeds the window from NEGOTIATE, charges
+  `1 + (payload-1)/65536` credits per request (READ on the expected receive size, WRITE on the data
+  size, IOCTL on max(input, maxOutput)), advances MessageId by the charge, asks the server to replenish
+  toward a target window of 128 (so it ramps like a real client), and folds each response's granted
+  credits back in. `ReadFile` now reads in up-to-1 MiB chunks (capped by the server's MaxReadSize), so a
+  large read is a few multi-credit round-trips rather than many single-credit 64 KiB ones.
+  - **Divergence/realism:** impacket ramps CreditRequest to 127 and multi-charges large READ/WRITE/IOCTL
+    too, so this converges toward both impacket and Windows and *away* from the old flat-1 DotNetPacket
+    tell. The target-window value is a client choice (128 here); exact Windows values want a real-client
+    capture (the open ClientGuid-stability item is similar).
+  - **Validated live against Samba:** a 2,026,316-byte `smb2-cat` read succeeds (signing on) with the
+    READs dissecting as CreditCharge 16 then 15, and the per-PDU CreditRequest ramping NEGOTIATE=1 →
+    SESSION_SETUP=127 → steady (tshark `smb2.credit.charge` / `smb2.credits.requested`). The window
+    accounting holds (no STATUS_INSUFFICIENT_CREDITS), and the DCERPC/IOCTL (`rpc-passpol`) and
+    SMB3-encrypted (`-smb3-seal smb2-ls`) paths still work. Charge-formula known-answer unit test. 331
+    tests pass.
