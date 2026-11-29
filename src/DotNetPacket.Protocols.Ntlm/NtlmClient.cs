@@ -54,6 +54,18 @@ public sealed class NtlmClient
     public bool IncludeMic { get; set; } = true;
 
     /// <summary>
+    /// Whether to add an MsvAvTargetName (0x0009) pair to the NTLMv2 response's target info — the
+    /// SPN of the server the client is authenticating to (e.g. <c>cifs/dc.lab.local</c>), built from
+    /// <see cref="TargetSpnService"/> and the server's DNS computer name echoed in the CHALLENGE. A
+    /// real Windows client (and impacket) always sends it; DotNetPacket previously omitted it, which
+    /// was itself a tell and could trip SPN target-name validation. On for the authenticated path.
+    /// </summary>
+    public bool IncludeTargetName { get; set; } = true;
+
+    /// <summary>The service part of the MsvAvTargetName SPN (default <c>cifs</c> for SMB).</summary>
+    public string TargetSpnService { get; set; } = "cifs";
+
+    /// <summary>
     /// Process-wide pass-the-hash override. When set to a 16-byte NT hash, every
     /// <see cref="CreateAuthenticate"/> derives NTOWFv2 from this hash instead of the supplied
     /// password (which is then ignored) — impacket's <c>-hashes LMHASH:NTHASH</c> behaviour. Set once
@@ -100,6 +112,18 @@ public sealed class NtlmClient
             byte[] existingFlags = targetInfo.Get(NtlmAvId.Flags) ?? new byte[4];
             uint avFlags = BitConverter.ToUInt32(existingFlags, 0) | 0x00000002;
             targetInfo.Set(NtlmAvId.Flags, BitConverter.GetBytes(avFlags));
+        }
+
+        // Add the SPN target name a real client sends (MsvAvTargetName = "cifs/<server-dns-name>",
+        // UTF-16LE), built from the DNS computer name the server echoed in its CHALLENGE — exactly
+        // as impacket and Windows do. Supports server SPN target-name validation.
+        if (IncludeTargetName && targetInfo.Get(NtlmAvId.DnsComputerName) is { } dnsName)
+        {
+            byte[] prefix = System.Text.Encoding.Unicode.GetBytes($"{TargetSpnService}/");
+            var spn = new byte[prefix.Length + dnsName.Length];
+            Buffer.BlockCopy(prefix, 0, spn, 0, prefix.Length);
+            Buffer.BlockCopy(dnsName, 0, spn, prefix.Length, dnsName.Length);
+            targetInfo.Set(NtlmAvId.TargetName, spn);
         }
 
         byte[] targetInfoBytes = targetInfo.ToArray();

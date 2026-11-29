@@ -99,6 +99,14 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
       the lab DC (correct hash → AUTHENTICATED, wrong hash → STATUS_LOGON_FAILURE). Applies to every
       NTLM path (SMB, DCERPC-over-SMB, SMB-based examples).
 - [x] `Spnego` — GSS/SPNEGO NegTokenInit/NegTokenResp + mechListMIC (System.Formats.Asn1)
+- [x] **MsvAvTargetName in the NTLMv2 AUTHENTICATE** (`NtlmClient.IncludeTargetName`/`TargetSpnService`) —
+      a real client (and impacket) adds an MsvAvTargetName (0x0009) AV pair = the server SPN
+      `cifs/<server-dns-name>` (UTF-16LE), built from the DNS computer name echoed in the CHALLENGE;
+      DotNetPacket previously omitted it, which was a DotNetPacket-specific tell and could trip server
+      SPN target-name validation. On every NTLMv2 auth (SMB, DCERPC-over-SMB). Validated live
+      (`smb2-login` still STATUS_SUCCESS; tshark shows `ntlmssp.ntlmv2_response.target_name =
+      cifs/vm.lab.local`). Known-bytes test. MsvAvChannelBindings stays omitted on purpose (a TLS
+      channel concept; not sent on plain SMB by Windows or impacket). See the 2026-11-29 wire note.
 - [ ] NEGOTIATE_KEY_EXCH + sealed GSS signing (realism gap — see REALISM.md / notes below)
 - [ ] NTLM signing/sealing of subsequent SMB2 messages
 
@@ -853,9 +861,10 @@ captures here (what differs, why, and whether it is detection-relevant).
   - _Realism gaps vs. a real Win10/11 client:_ (1) NEGOTIATE_KEY_EXCH is not set
     and GSS signing is unsealed — a real client sets key exchange and RC4-seals
     the signature; dropping it keeps the mechListMIC deterministic but is a
-    discriminator. (2) The AUTHENTICATE target info does not add the
-    MsvAvChannelBindings / MsvAvTargetName pairs Windows includes. (3) NTLM
-    negotiate flags are a fixed set — confirm against a real client capture.
+    discriminator. (2) The AUTHENTICATE target info adds MsvAvTargetName as of
+    2026-11-29 (cifs/<server>); MsvAvChannelBindings is still omitted (a TLS
+    channel concept, not sent on plain SMB). (3) NTLM negotiate flags are a fixed
+    set — confirm against a real client capture.
 - **2026-10-29 — Signed SMB2 TREE_CONNECT validated against Samba (signing
   mandatory).** With `server signing = mandatory`, `smb2-connect` reaches
   `\\host\public`: SMB 3.1.1 preauth-integrity hash + SP800-108 KDF
@@ -1521,3 +1530,19 @@ captures here (what differs, why, and whether it is detection-relevant).
   over the SMB pipe) returns the full policy — both over an AES-GMAC session. Known-answer/round-trip
   unit tests pin the GMAC sign/verify (MessageId- and direction-bound) and that it differs from CMAC.
   324 tests pass.
+
+- **2026-11-29 — NTLMv2 AUTHENTICATE adds MsvAvTargetName (realism; closes a DotNetPacket tell).**
+  A modern Windows client puts an MsvAvTargetName (0x0009) AV pair in the NTLMv2 response's target
+  info — the SPN of the server it is authenticating to, `cifs/<server-dns-name>` in UTF-16LE, built
+  from the DNS computer name the server echoed in its CHALLENGE. impacket adds it too (by default,
+  `computeResponseNTLMv2`). DotNetPacket previously **omitted** it: a modern NTLMv2 blob with no
+  target-name pair is both unlike Windows and unlike impacket, i.e. a DotNetPacket-specific tell, and
+  it can trip a server configured for SPN target-name validation. `NtlmClient` now adds it
+  (`IncludeTargetName`, `TargetSpnService` default `cifs`) on every genuine-client NTLMv2 auth (SMB,
+  DCERPC-over-SMB); the anonymous/null-session and relay paths are unaffected (they do not recompute
+  the response). MsvAvChannelBindings stays omitted deliberately — it is a TLS channel-binding value
+  (LDAPS/HTTPS EPA), not sent on an unwrapped SMB auth by Windows or impacket. Adding the pair changes
+  the NTProofStr/MIC inputs, all recomputed consistently, so auth still validates. Validated live
+  against Samba: `smb2-login` returns STATUS_SUCCESS and tshark shows the Type 3 target info as
+  NetBIOS/DNS names + Timestamp + Flags + **Target Name: cifs/vm.lab.local** (field
+  `ntlmssp.ntlmv2_response.target_name`). Known-bytes unit test pins the pair. 325 tests pass.

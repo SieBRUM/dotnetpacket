@@ -47,6 +47,44 @@ public class NtlmClientMessageTests
         Assert.Contains(mic, b => b != 0);
     }
 
+    [Fact]
+    public void Authenticate_AddsMsvAvTargetName_FromServerDnsName()
+    {
+        // A CHALLENGE carrying MsvAvDnsComputerName = "server.lab.test".
+        byte[] dns = System.Text.Encoding.Unicode.GetBytes("server.lab.test");
+        var ti = new ByteWriter(ByteOrder.Little);
+        ti.WriteUInt16((ushort)NtlmAvId.DnsComputerName);
+        ti.WriteUInt16((ushort)dns.Length);
+        ti.WriteBytes(dns);
+        ti.WriteUInt16((ushort)NtlmAvId.EOL);
+        ti.WriteUInt16(0);
+        byte[] targetInfo = ti.ToArray();
+
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteBytes(Ntlm.Signature);
+        w.WriteUInt32(Ntlm.ChallengeMessage);
+        w.WriteUInt16(0); w.WriteUInt16(0); w.WriteUInt32(0); // TargetName (empty)
+        w.WriteUInt32((uint)(NtlmNegotiateFlags.NegotiateUnicode | NtlmNegotiateFlags.NegotiateTargetInfo));
+        w.WriteBytes(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }); // ServerChallenge
+        w.WriteBytes(new byte[8]);                            // Reserved
+        int tiOffset = 48;
+        w.WriteUInt16((ushort)targetInfo.Length); w.WriteUInt16((ushort)targetInfo.Length); w.WriteUInt32((uint)tiOffset);
+        w.WriteBytes(targetInfo);
+        byte[] challenge = w.ToArray();
+
+        byte[] type3 = new NtlmClient().CreateAuthenticate(challenge, "WORKGROUP", "labuser", "Passw0rd!").Message;
+
+        // Locate the NtChallengeResponse (security buffer at offset 20: Len@20, Offset@24).
+        int ntLen = BitConverter.ToUInt16(type3, 20);
+        int ntOff = (int)BitConverter.ToUInt32(type3, 24);
+        byte[] ntResp = type3[ntOff..(ntOff + ntLen)];
+        // NTLMv2 response = NTProofStr(16) + a 28-byte temp header + AV pairs.
+        AvPairs av = AvPairs.Parse(ntResp[(16 + 28)..]);
+        byte[]? tn = av.Get(NtlmAvId.TargetName);
+        Assert.NotNull(tn);
+        Assert.Equal("cifs/server.lab.test", System.Text.Encoding.Unicode.GetString(tn!));
+    }
+
     // A minimal CHALLENGE (Type 2) with Unicode + TargetInfo flags and an EOL-only target info.
     private static byte[] BuildChallenge()
     {

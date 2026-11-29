@@ -82,12 +82,16 @@ given study.
   Windows. DH2Q (durable handle v2) is available but off by default because a real
   client only sends it with a lease/oplock — offering it alone is exactly the kind
   of "invented combination" to avoid. A lease context (RqLs) is still a gap.
+- The NTLMv2 AUTHENTICATE target info adds the `MsvAvTargetName` pair a real client
+  sends (the server SPN `cifs/<server-dns-name>`, built from the DNS computer name in
+  the CHALLENGE), alongside the MIC-present `MsvAvFlags` bit. `MsvAvChannelBindings`
+  is intentionally **not** added on plain SMB — it is a TLS channel-binding concept
+  (LDAPS/HTTPS EPA), not something Windows puts on an unwrapped SMB auth.
 - Remaining auth realism gaps (each a potential discriminator): NTLM
   `NEGOTIATE_KEY_EXCH` + RC4-sealed GSS signing is not done (dropped to keep the
-  mechListMIC deterministic); the AUTHENTICATE target info omits Windows'
-  `MsvAvChannelBindings` / `MsvAvTargetName` pairs; and Kerberos is not offered
-  (a domain-joined Windows client prefers Kerberos over NTLM — NTLM-only is itself
-  a signal in an AD environment).
+  mechListMIC deterministic); and Kerberos is not offered inside SPNEGO on the NTLM
+  path (a domain-joined Windows client prefers Kerberos over NTLM — NTLM-only is
+  itself a signal in an AD environment).
 
 ## How to check realism
 

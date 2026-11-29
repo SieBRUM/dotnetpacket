@@ -171,7 +171,7 @@ src/
     NetNtlmv2.cs                   #   NetNTLMv2 hashcat/john formatter (outputToJohnFormat)
     AvPairs.cs                     #   target-info AV_PAIR list
     NtlmCrypto.cs                  #   MD4/HMAC-MD5/RC4/NTOWFv2/NTLMv2/GSS sign+seal keys + DES SamEncryptNtlmHash (changepasswd)
-    NtlmClient.cs                  #   Type 1 / Type 3 builder (NTLMv2 + MIC + optional key exchange)
+    NtlmClient.cs                  #   Type 1 / Type 3 builder (NTLMv2 + MIC + MsvAvTargetName SPN + optional key exchange)
     Rc4State.cs                    #   stateful RC4 keystream (continuous sign/seal handle)
     NtlmSecurityContext.cs         #   GSS per-message sign/seal (MS-NLMP 3.4) for DCERPC
     Spnego.cs                      #   GSS/SPNEGO wrapping (System.Formats.Asn1) + server-side relay helpers

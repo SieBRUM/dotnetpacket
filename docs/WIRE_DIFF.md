@@ -106,6 +106,7 @@ only CMAC, which is consistent with it not advertising the context.)
 | Type 1 **Version block** | `10.0.19041` (NTLM rev 15) | **absent** | **Strong impacket tell.** A real Windows client always sends the OS version; impacket omits it entirely. |
 | Type 3 Version block | `10.0.19041` | absent | same |
 | Type 3 MIC | present | present | both send a MIC |
+| Type 3 target info `MsvAvTargetName` | `cifs/<server-dns-name>` | `cifs/<server-dns-name>` | **convergence (2026-11-29).** Both match Windows; DotNetPacket previously **omitted** this pair, which was its own tell — now closed. (`MsvAvChannelBindings` is sent by neither on plain SMB.) |
 
 ## Findings (lab: Samba AD DC, 2026-10-31)
 
