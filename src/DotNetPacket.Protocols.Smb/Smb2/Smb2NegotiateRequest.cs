@@ -27,10 +27,11 @@ public sealed class Smb2NegotiateRequest : NetStructure
         Smb2Capabilities.MultiChannel | Smb2Capabilities.DirectoryLeasing | Smb2Capabilities.Encryption;
 
     /// <summary>
-    /// Real clients use a stable per-machine GUID; this defaults to random bytes
-    /// per connection. Set it to a fixed value for sustained realism.
+    /// The SMB2 ClientGuid. Defaults to a <b>stable per-machine</b> value from
+    /// <see cref="Smb2ClientIdentity"/> (like a real Windows client, and unlike impacket's
+    /// per-connection random GUID). Assign to pin a specific host identity.
     /// </summary>
-    public byte[] ClientGuid { get; set; } = RandomNumberGenerator.GetBytes(16);
+    public byte[] ClientGuid { get; set; } = Smb2ClientIdentity.ClientGuid;
 
     /// <summary>Dialects offered, in the order a current Windows client offers them.</summary>
     public IList<Smb2Dialect> Dialects { get; set; } = new List<Smb2Dialect>

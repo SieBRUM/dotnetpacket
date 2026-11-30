@@ -79,6 +79,7 @@ src/
     Smb2/Smb2Constants.cs          #   SMB2 commands, dialects, caps, context types
     Smb2/Smb2Header.cs             #   SMB2 64-byte header (declarative)
     Smb2/Smb2NegotiateRequest.cs   #   SMB2 NEGOTIATE + 3.1.1 contexts (realistic)
+    Smb2/Smb2ClientIdentity.cs     #   stable per-machine ClientGuid (realistic; impacket randomizes) + -client-guid override
     Smb2/Smb2NegotiateResponse.cs  #   SMB2 NEGOTIATE response parser
     Smb2/Smb2SessionSetup.cs       #   SMB2 SESSION_SETUP request/response
     Smb2/Smb2TreeConnect.cs        #   SMB2 TREE_CONNECT request/response
@@ -183,7 +184,7 @@ src/
     TdsClient.cs                   #   TDS packet framing over TCP/1433 (impacket tds.MSSQL)
   DotNetPacket.Examples/              # CLI, the impacket examples/ equivalent
     Program.cs                     #   command dispatcher + sample commands
-    GlobalOptions.cs               #   impacket-style global flags: -hashes (pass-the-hash), -aesKey (AES overpass-the-hash), -no-pass, -k (Kerberos; probes KDC, prefers AES-256), -ccache/KRB5CCNAME (use a saved TGT), -save-ccache, -dc-ip, -target-ip, -ldaps (LDAP over TLS/636), -smb3-seal (SMB3 encryption), -proxy, -verbose/-v + -debug (wire trace: per-message summaries / hex dumps on stderr, every command)
+    GlobalOptions.cs               #   impacket-style global flags: -hashes (pass-the-hash), -aesKey (AES overpass-the-hash), -no-pass, -k (Kerberos; probes KDC, prefers AES-256), -ccache/KRB5CCNAME (use a saved TGT), -save-ccache, -dc-ip, -target-ip, -ldaps (LDAP over TLS/636), -smb3-seal (SMB3 encryption), -client-guid (pin the stable SMB2 ClientGuid), -proxy, -verbose/-v + -debug (wire trace: per-message summaries / hex dumps on stderr, every command)
     LdapAuth.cs                    #   LDAP connect+bind helper: simple bind, or -k Kerberos GSS-SPNEGO bind for ldap/<host> + GSS sealing (mutual auth -> AP-REP acceptor subkey)
 tests/
   DotNetPacket.Core.Tests/            # xUnit tests (round-trip + known-bytes)

@@ -182,6 +182,59 @@ public class Smb2NegotiateRequestTests
         byte[] guid = body[12..28];
         Assert.Equal(16, guid.Length);
     }
+
+    [Fact]
+    public void ClientGuid_IsStableAcrossInstances()
+    {
+        // Unlike impacket's per-connection random GUID, two requests from the same host carry the same
+        // stable ClientGuid (like a real Windows machine).
+        byte[] a = new Smb2NegotiateRequest().Pack()[12..28];
+        byte[] b = new Smb2NegotiateRequest().Pack()[12..28];
+        Assert.Equal(a, b);
+        Assert.Contains(a, x => x != 0); // not all-zero
+    }
+}
+
+public class Smb2ClientIdentityTests
+{
+    [Fact]
+    public void DerivedGuid_IsStable_AndWellFormedV4()
+    {
+        Smb2ClientIdentity.Override(null); // use the derived value
+        byte[] g1 = Smb2ClientIdentity.ClientGuid;
+        byte[] g2 = Smb2ClientIdentity.ClientGuid;
+        Assert.Equal(g1, g2);                       // stable
+        Assert.Equal(0x40, g1[7] & 0xF0);           // version 4
+        Assert.Equal(0x80, g1[8] & 0xC0);           // RFC 4122 variant
+        Assert.NotSame(g1, g2);                      // a defensive copy each call
+    }
+
+    [Fact]
+    public void Override_PinsAndRestores()
+    {
+        var pinned = new byte[16];
+        for (int i = 0; i < 16; i++) pinned[i] = (byte)(i + 1);
+        try
+        {
+            Smb2ClientIdentity.Override(pinned);
+            Assert.Equal(pinned, Smb2ClientIdentity.ClientGuid);
+            Assert.Equal(pinned, new Smb2NegotiateRequest().Pack()[12..28]);
+        }
+        finally
+        {
+            Smb2ClientIdentity.Override(null);
+        }
+
+        Assert.NotEqual(pinned, Smb2ClientIdentity.ClientGuid); // restored to the derived value
+    }
+
+    [Theory]
+    [InlineData("00112233-4455-6677-8899-aabbccddeeff")]
+    [InlineData("00112233445566778899aabbccddeeff")]
+    public void Parse_AcceptsGuidAndHex(string value)
+    {
+        Assert.Equal(16, Smb2ClientIdentity.Parse(value).Length);
+    }
 }
 
 public class Smb2CreditTests

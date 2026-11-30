@@ -81,6 +81,12 @@ internal static class GlobalOptions
                     UseLdaps = true;
                     Console.Error.WriteLine("[*] LDAPS enabled (-ldaps): LDAP tools connect over TLS on port 636.");
                     break;
+                case "-client-guid" when i + 1 < args.Length:
+                    // Pin the SMB2 ClientGuid (a GUID string or 32 hex) to reproduce a specific host
+                    // identity. By default a stable per-machine GUID is derived (see Smb2ClientIdentity).
+                    Smb2ClientIdentity.Override(Smb2ClientIdentity.Parse(args[++i]));
+                    Console.Error.WriteLine("[*] SMB2 ClientGuid pinned (-client-guid).");
+                    break;
                 case "-smb3-seal":
                     // Turn on SMB 3.x session encryption (AES-CCM/GCM TRANSFORM_HEADER) after login; the
                     // only way to reach an `smb encrypt = required` share. Needs an SMB 3.1.1 session.

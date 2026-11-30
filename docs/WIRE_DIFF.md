@@ -44,7 +44,7 @@ current lab does not have — see the caveat at the end).
 | Encryption ciphers | AES-128-GCM **and** AES-128-CCM | AES-128-CCM **only** | Windows offers GCM+CCM; impacket offers CCM only. |
 | Dialects | 2.0.2 … 3.1.1 | 2.0.2 … 3.1.1 | same |
 | Preauth integrity | SHA-512 | SHA-512 | same |
-| ClientGuid | random per connection | random per process | neither is a stable machine GUID (both differ from a domain-joined Windows host) |
+| ClientGuid | **stable per-machine** (derived from /etc/machine-id; same across connections) | random per process/connection | **impacket tell (2026-11-30).** A real Windows host keeps one MachineGuid; impacket's changes every run, so "the ClientGuid changes per connection from one host" flags impacket, not a real client. Pin with `-client-guid`. |
 
 ### SMB2 NEGOTIATE contexts — the five-vs-two tell (`smb2-negotiate`) — 2026-11-25
 
@@ -855,7 +855,7 @@ and *runtime fingerprint* either already diverges or was made to. Summary:
 | atexec task XML / command | `StartBoundary 2015-07-15T20:35:13.2757294`, `P3D`, `/C … %windir%\Temp\<r8>.tmp` | `2019-05-02T14:00:00`, `PT72H`, `cmd.exe /c … %SystemRoot%\Temp\<r12>.log` | diverged (2026-11-13) |
 | **HTTP relay `Server:` banner** | **`BaseHTTP/0.6 Python/3.x`** (stdlib default — a blatant Python/impacket tell) | `Microsoft-IIS/10.0` | already realistic + divergent |
 | NTLM `VERSION` block | impacket default `0.0.0` rev `0x0F` (or absent) | `10.0.19041` rev `0x0F` (a real Win10 build) | already realistic + divergent |
-| SMB2 `ClientGuid` | random per run | random per run (16 bytes) | non-fixed (no shared IOC) |
+| SMB2 `ClientGuid` | random per run/connection | **stable per-machine** (derived from /etc/machine-id; `-client-guid` to pin) | diverged + realistic (2026-11-30) |
 | NTLM `Workstation` | tool-set or empty | the real .NET host NetBIOS name (what Windows sends) | realistic (observable by design) |
 | svcctl demo service name | n/a (impacket psexec drops RemComSvc) | `DotNetPacketLab` — our *own* benign, branded, self-deleting marker | intentionally non-impacket |
 | **DRSBind `puuidClientDsa`** | fixed **`e24d201a-…-0000f875ae0d`** (NTDSAPI GUID; impacket + mimikatz + ntdsapi) | **per-run GUID** (like a real DC's unique DSA objectGUID) | diverged (2026-11-19) |
@@ -1010,4 +1010,5 @@ Windows behavior (full capability set, GCM+CCM, NTLM version block), so where it
 differs from impacket it is generally *closer* to Windows — but confirming that
 requires a Windows capture to add as the third column. Known remaining gaps where
 DotNetPacket itself still differs from Windows are tracked in `PORTING_STATUS.md`
-(NTLM KEY_EXCH/sealing, SMB2 CREATE create-contexts, stable ClientGuid).
+(NTLM KEY_EXCH/sealing; the SMB2 CREATE lease (RqLs) context). SMB2 CREATE
+create-contexts (MxAc/QFid) and a stable ClientGuid were since closed.

@@ -130,6 +130,7 @@ These flags work with **any** command and can appear anywhere on the line, like 
 | `-dc-ip <ip>` | KDC address for `-k` (defaults to the host). |
 | `-target-ip <ip>` | Connect here while using the host arg as the SPN/logical name (SPN host ≠ reachable address). |
 | `-proxy <url>` | Route **all** TCP through a proxy: `socks5://[user:pass@]host:port`, `socks4a://…`, `socks4://…`, `http://[user:pass@]host:port`. The target hostname is handed to the proxy so it resolves on the far side of a pivot. |
+| `-client-guid <g>` | Pin the SMB2 `ClientGuid` (a GUID string or 32 hex). Default is a **stable per-machine** GUID (like Windows; impacket randomizes per connection). |
 | `-verbose`, `-v` | **Wire trace** for any command: one line per connect and per message (channel + direction + byte count) on every transport (SMB, LDAP, Kerberos, DCERPC-over-TCP, TDS), written to stderr. |
 | `-debug` | Like `-verbose`, plus a **hex dump** of every message on the wire — handy for byte-diffing a flow later. Stderr only; never changes a byte on the wire. |
 

@@ -20,9 +20,11 @@ Treat this as a hard requirement when porting anything that goes on the wire.
    impacket and other tools ship recognizable constant values (client GUIDs,
    capability flags, workstation names). Fill these to match a real client:
    - **ClientGuid**: real clients use a *stable per-machine* GUID. DotNetPacket
-     defaults to a random 16 bytes per connection, which is fine for isolated
-     lab runs but is itself a (weak) signal. For sustained realism, set a stable
-     GUID per simulated host and reuse it.
+     now derives one stable per-machine GUID (`Smb2ClientIdentity`, from
+     `/etc/machine-id` or the hostname) and reuses it across connections, instead
+     of the old random-per-connection value (which impacket also uses — "the GUID
+     changes every connection" is a tool tell). Pin a specific host identity with
+     `-client-guid <guid>` for a study.
    - **Capabilities / SecurityMode**: use the set a real Windows workstation
      advertises (DFS, LEASING, LARGE_MTU, MULTI_CHANNEL, DIRECTORY_LEASING,
      ENCRYPTION; signing enabled). Don't invent combinations.

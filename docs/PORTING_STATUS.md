@@ -92,6 +92,12 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
       round-trips, not many 64 KiB ones. Validated live: a 2 MB read over Samba succeeds with
       CreditCharge 16/15 and the window ramping (NEGOTIATE req 1 → SESSION_SETUP req 127 → steady), and
       the DCERPC/IOCTL and encrypted paths still work. Charge-formula unit test. See the 2026-11-29 note.
+- [x] Stable per-machine **ClientGuid** (`Smb2ClientIdentity`) — a real Windows client keeps one
+      MachineGuid across connections; DotNetPacket (like impacket) used a fresh random GUID per
+      connection, so a ClientGuid that changes every connection from one host was a tool tell. Now
+      derived once from `/etc/machine-id` (fallback: hostname), v4-formatted, reused across
+      connections, and pinnable with `-client-guid <guid>`. Validated live (two `smb2-negotiate` runs
+      share the GUID; the flag pins an exact one). See the 2026-11-30 wire note.
 - [ ] SMB1 command parameter/data blocks — only if studying legacy/SMB1 traffic
 
 ### NTLM (`DotNetPacket.Protocols.Ntlm`)
@@ -856,8 +862,8 @@ captures here (what differs, why, and whether it is detection-relevant).
   (Preauth Integrity SHA-512 + 32-byte salt; Encryption AES-128-GCM/CCM). tshark
   computes the Preauth Hash, confirming byte-perfect layout.
   - _Realism gaps vs. a real Win10/11 client:_ (1) the full five negotiate
-    contexts are now sent (closed 2026-11-25); (2) ClientGuid is still random per
-    connection rather than a stable machine GUID; (3) the credit model is now
+    contexts are now sent (closed 2026-11-25); (2) ClientGuid is now a stable
+    per-machine GUID (closed 2026-11-30), not random per connection; (3) the credit model is now
     implemented (closed 2026-11-29: CreditCharge 0 on NEGOTIATE, multi-credit on
     large READ/WRITE/IOCTL, a ramping CreditRequest that maintains a window).
     None are malformed, but each is a potential discriminator worth closing or
@@ -1493,7 +1499,7 @@ captures here (what differs, why, and whether it is detection-relevant).
   - **Realism knobs:** every context is a settable property on `Smb2NegotiateRequest`, so a specific
     build's profile (e.g. a pre-2004 Win10 client that omits the signing context, or a Win11 client
     adding AES-256 ciphers) can be reproduced for a given study. The CreditCharge/CreditRequest gap
-    noted on 2026-10-29 is closed (2026-11-29); the ClientGuid-stability gap remains open.
+    noted on 2026-10-29 is closed (2026-11-29); the ClientGuid-stability gap is closed (2026-11-30).
 
 - **2026-11-25 — global wire tracing: `-verbose` / `-debug` for every command (tooling).** Added
   `DotNetPacket.Core.Diagnostics.PacketTrace`, an opt-in, process-wide sink that the transports write
@@ -1569,10 +1575,24 @@ captures here (what differs, why, and whether it is detection-relevant).
   - **Divergence/realism:** impacket ramps CreditRequest to 127 and multi-charges large READ/WRITE/IOCTL
     too, so this converges toward both impacket and Windows and *away* from the old flat-1 DotNetPacket
     tell. The target-window value is a client choice (128 here); exact Windows values want a real-client
-    capture (the open ClientGuid-stability item is similar).
+    capture.
   - **Validated live against Samba:** a 2,026,316-byte `smb2-cat` read succeeds (signing on) with the
     READs dissecting as CreditCharge 16 then 15, and the per-PDU CreditRequest ramping NEGOTIATE=1 →
     SESSION_SETUP=127 → steady (tshark `smb2.credit.charge` / `smb2.credits.requested`). The window
     accounting holds (no STATUS_INSUFFICIENT_CREDITS), and the DCERPC/IOCTL (`rpc-passpol`) and
     SMB3-encrypted (`-smb3-seal smb2-ls`) paths still work. Charge-formula known-answer unit test. 331
     tests pass.
+
+- **2026-11-30 — stable per-machine ClientGuid (realism + impacket divergence).** The SMB2 NEGOTIATE
+  ClientGuid identifies the client machine. A real Windows host presents one stable MachineGuid for
+  the life of the machine; DotNetPacket, like impacket, generated a fresh random GUID per connection —
+  so "the ClientGuid changes on every connection from a single host" is a brittle but real tool signal.
+  New `Smb2ClientIdentity` derives one stable GUID per machine from `/etc/machine-id` (fallback: the
+  hostname), hashed and v4-formatted so it looks like a normal random GUID, cached for the process and
+  reused across every connection. `Smb2NegotiateRequest.ClientGuid` defaults to it; the CLI
+  `-client-guid <guid|32-hex>` pins a specific host identity for a study. **Divergence:** impacket's
+  ClientGuid is random per `SMBConnection`; DotNetPacket's is stable like Windows. Validated live:
+  two `smb2-negotiate 127.0.0.1` runs both advertised `81aa4505-e620-4246-b88e-da229a257ae6`
+  (tshark `smb2.client_guid`), and `-client-guid 00112233-4455-6677-8899-aabbccddeeff` put exactly that
+  on the wire. Unit tests pin stability, the override, the v4 formatting, and GUID/hex parsing. 336
+  tests pass. (The remaining SMB2 NEGOTIATE realism item is the CREATE lease (RqLs) context.)
