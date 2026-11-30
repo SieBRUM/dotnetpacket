@@ -29,6 +29,24 @@ public class Smb2TransformTests
     [InlineData(Smb2Cipher.Aes256Gcm)]
     public void Encrypt_ThenPeerDecrypt_RoundTrips(ushort cipher)
     {
+        bool isCcm = cipher is Smb2Cipher.Aes128Ccm or Smb2Cipher.Aes256Ccm;
+        if (isCcm)
+        {
+            // .NET's AesCcm is backed by OpenSSL, which macOS does not provide — so AES-CCM is
+            // genuinely unavailable there and we skip these cases on macOS only. On Linux/Windows
+            // AES-CCM MUST be available: do NOT skip, and if it is ever missing, that is a real
+            // failure (assert it, then run the round-trip so a broken CCM path still fails the test).
+            if (OperatingSystem.IsMacOS() && !AesCcm.IsSupported)
+            {
+                return;
+            }
+
+            Assert.True(
+                AesCcm.IsSupported,
+                "AES-CCM must be supported on this platform (Linux/Windows). Its absence here is a real " +
+                "failure, not an expected skip — only macOS may lack it.");
+        }
+
         (Smb2Transform client, Smb2Transform server) = Pair(cipher);
         byte[] plain = RandomNumberGenerator.GetBytes(137); // not block-aligned
 
