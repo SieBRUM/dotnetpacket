@@ -73,7 +73,16 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
       pairs it with a lease/oplock — see REALISM.md). impacket's examples send **no** create contexts.
       Named-pipe (DCERPC) opens opt out, keeping those bytes unchanged. Validated live against Samba
       (tshark dissects MxAc+QFid cleanly; the open returns MaximalAccess 0x001f01ff + an on-disk id).
-      Lease context (RqLs) still open. See the 2026-11-29 wire note.
+      See the 2026-11-29 wire note.
+- [x] CREATE **lease context (RqLs / SMB2_CREATE_REQUEST_LEASE_V2)** — a modern Windows client requests
+      a lease on essentially every open (and sets RequestedOplockLevel = SMB2_OPLOCK_LEVEL_LEASE);
+      impacket requests none. `Smb2CreateRequest` emits the RqLs v2 context first (Windows order: RqLs,
+      MxAc, QFid) on file opens — read+handle+write (0x07) on a file, read+handle (0x03) on a directory
+      (no write-caching on a directory) — and parses the granted lease from the response. The receive
+      loop defensively skips an unsolicited OPLOCK_BREAK so a lease break can't desync it. Validated
+      live against Samba: `smb2-cat` opens with Oplock=Lease + the RqLs v2 context (tshark), the server
+      grants RWH, and the read succeeds; `smb2-ls` requests the R+H directory lease. See the 2026-11-30
+      wire note. (DH2Q durable handle stays opt-in.)
 - [x] SMB 3.1.1 **AES-128-GMAC signing** — implemented (`Smb2Crypto.AesGmac` + the MS-SMB2 3.1.4.1
       nonce), selected when the server picks AES-GMAC from our SMB2_SIGNING_CAPABILITIES context.
       **This also fixes a regression:** since v0.23.0 we advertised AES-GMAC first but signed with
@@ -1595,4 +1604,25 @@ captures here (what differs, why, and whether it is detection-relevant).
   two `smb2-negotiate 127.0.0.1` runs both advertised `81aa4505-e620-4246-b88e-da229a257ae6`
   (tshark `smb2.client_guid`), and `-client-guid 00112233-4455-6677-8899-aabbccddeeff` put exactly that
   on the wire. Unit tests pin stability, the override, the v4 formatting, and GUID/hex parsing. 336
-  tests pass. (The remaining SMB2 NEGOTIATE realism item is the CREATE lease (RqLs) context.)
+  tests pass. (The CREATE lease (RqLs) context was since closed, 2026-11-30.)
+
+- **2026-11-30 — SMB2 CREATE lease context (RqLs v2) (realism + impacket divergence).** A modern
+  Windows client requests a lease on essentially every file open — an SMB2_CREATE_REQUEST_LEASE_V2
+  ("RqLs") create context, with the CREATE's RequestedOplockLevel set to SMB2_OPLOCK_LEVEL_LEASE
+  (0xFF). impacket's examples request none. `Smb2CreateRequest` now emits the RqLs v2 context first
+  (Windows order: RqLs, MxAc, QFid) with a random LeaseKey and a read+handle+write lease state (0x07)
+  on a file, downgraded to read+handle (0x03) on a directory — Windows never requests write-caching on
+  a directory, so this avoids that unrealistic combination. `Smb2CreateResponse` parses the granted
+  lease from the response's RqLs context (`GrantedLeaseState`); `smb2-cat` prints it. Named-pipe
+  (DCERPC) opens still opt out. The durable-handle (DH2Q) context stays opt-in.
+  - **Robustness:** the receive loop (`ReceiveFinal`) now skips an unsolicited OPLOCK_BREAK /
+    LEASE_BREAK notification (MS-SMB2 2.2.23) — the server sends one out of band when another client
+    contends for a lease we hold. We request leases but don't client-cache, so there is nothing to
+    flush; skipping keeps the loop from mistaking the notification for a response. A single-client lab
+    open essentially never sees one; this just prevents a desync if it does.
+  - **Validated live against Samba:** `smb2-cat public/readme.txt` opens with `Oplock: Lease (0xff)`
+    and the RqLs LEASE_V2 context (tshark: Lease State 0x07 R+H+W, in the order RqLs → MxAc → QFid),
+    the server **grants** the RWH lease (`GrantedLeaseState = ReadWriteHandle`), and the read
+    succeeds; `smb2-ls public` opens the directory with the read+handle lease (0x03). The pipe path
+    (`rpc-passpol`, no lease) still works. Known-bytes tests pin the RqLs v2 request (Oplock=Lease,
+    52-byte data, RWH state) and the granted-lease response parse. 338 tests pass.

@@ -58,6 +58,19 @@ public sealed class Smb2CreateRequest : NetStructure
     /// <summary>The CreateGuid for the DH2Q context; a fresh one is generated per request when null.</summary>
     public byte[]? DurableCreateGuid { get; set; }
 
+    /// <summary>
+    /// SMB2_CREATE_REQUEST_LEASE_V2 ("RqLs"): request a lease on the open. A modern Windows client
+    /// requests a read/handle/write lease on essentially every file open (and sets the CREATE's
+    /// RequestedOplockLevel to SMB2_OPLOCK_LEVEL_LEASE); impacket requests none. On for file opens.
+    /// </summary>
+    public bool RequestLease { get; set; }
+
+    /// <summary>The lease state to request (default read+handle+write, like Windows).</summary>
+    public Smb2LeaseState LeaseState { get; set; } = Smb2LeaseState.ReadWriteHandle;
+
+    /// <summary>The 16-byte LeaseKey; a fresh one is generated per request when null.</summary>
+    public byte[]? LeaseKey { get; set; }
+
     public override void PackInto(ByteWriter writer)
     {
         byte[] name = Encoding.Unicode.GetBytes(Path);
@@ -69,9 +82,12 @@ public sealed class Smb2CreateRequest : NetStructure
         byte[] contexts = BuildContexts();
         uint contextsOffset = contexts.Length > 0 ? (uint)contextsStart : 0u;
 
+        // Requesting a lease requires RequestedOplockLevel = SMB2_OPLOCK_LEVEL_LEASE (MS-SMB2 3.3.5.9).
+        byte oplock = RequestLease ? (byte)Smb2OplockLevel.Lease : (byte)OplockLevel;
+
         writer.WriteUInt16(57);                                 // StructureSize (fixed 56, +1)
         writer.WriteByte(0);                                    // SecurityFlags
-        writer.WriteByte((byte)OplockLevel);
+        writer.WriteByte(oplock);
         writer.WriteUInt32((uint)ImpersonationLevel);
         writer.WriteUInt64(0);                                  // SmbCreateFlags
         writer.WriteUInt64(0);                                  // Reserved
@@ -98,10 +114,15 @@ public sealed class Smb2CreateRequest : NetStructure
         }
     }
 
-    // The contexts a Windows client sends, in its order: DH2Q (if enabled), then MxAc, then QFid.
+    // The contexts a Windows client sends, in its order: RqLs, DH2Q (if enabled), MxAc, QFid.
     private byte[] BuildContexts()
     {
         var list = new List<byte[]>();
+        if (RequestLease)
+        {
+            list.Add(BuildContext(Smb2CreateContextTag.RequestLease, BuildLeaseV2Data()));
+        }
+
         if (RequestDurableHandleV2)
         {
             list.Add(BuildContext(Smb2CreateContextTag.DurableHandleRequestV2, BuildDh2qData()));
@@ -176,6 +197,30 @@ public sealed class Smb2CreateRequest : NetStructure
         return w.ToArray();
     }
 
+    // SMB2_CREATE_REQUEST_LEASE_V2 (MS-SMB2 2.2.13.2.10), 52 bytes — the lease form a 3.x client sends.
+    private byte[] BuildLeaseV2Data()
+    {
+        byte[] key = LeaseKey is { Length: 16 } k ? k : RandomNumberGenerator.GetBytes(16);
+
+        // A directory lease is read+handle only — Windows never requests write-caching on a directory,
+        // so drop the write bit for a directory open to avoid an unrealistic combination.
+        Smb2LeaseState state = LeaseState;
+        if (CreateOptions.HasFlag(Smb2CreateOptions.DirectoryFile))
+        {
+            state &= ~Smb2LeaseState.WriteCaching;
+        }
+
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteBytes(key);                 // LeaseKey (16)
+        w.WriteUInt32((uint)state);        // LeaseState
+        w.WriteUInt32(0);                  // Flags
+        w.WriteUInt64(0);                  // LeaseDuration
+        w.WriteBytes(new byte[16]);        // ParentLeaseKey
+        w.WriteUInt16(0);                  // Epoch
+        w.WriteUInt16(0);                  // Reserved
+        return w.ToArray();
+    }
+
     private static int Align8(int value) => (value + 7) & ~7;
 }
 
@@ -203,6 +248,9 @@ public sealed class Smb2CreateResponse : NetStructure
 
     /// <summary>The 8-byte volume id from the "QFid" response context, when present.</summary>
     public byte[]? OnDiskVolumeId { get; private set; }
+
+    /// <summary>The lease state the server granted (the "RqLs" response context), when present.</summary>
+    public Smb2LeaseState? GrantedLeaseState { get; private set; }
 
     public override void Unpack(ByteReader reader)
     {
@@ -263,6 +311,11 @@ public sealed class Smb2CreateResponse : NetStructure
                         reader.Position = dataPos;
                         OnDiskFileId = reader.ReadBytes(8);
                         OnDiskVolumeId = reader.ReadBytes(8);
+                        break;
+                    case Smb2CreateContextTag.RequestLease when dataOffset != 0 && dataLength >= 20:
+                        // SMB2_CREATE_RESPONSE_LEASE(_V2): LeaseKey(16) then the granted LeaseState(4).
+                        reader.Position = dataPos + 16;
+                        GrantedLeaseState = (Smb2LeaseState)reader.ReadUInt32();
                         break;
                 }
             }

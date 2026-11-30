@@ -112,6 +112,67 @@ public class Smb2CreateContextTests
     }
 
     [Fact]
+    public void Lease_WhenRequested_LeadsWithRqLsV2_AndSetsOplockLease()
+    {
+        var key = new byte[16];
+        key[0] = 0x5A;
+        key[15] = 0xA5;
+        byte[] body = new Smb2CreateRequest
+        {
+            Path = "f",
+            RequestLease = true,
+            LeaseKey = key,
+        }.Pack();
+
+        // RequestedOplockLevel (body offset 3) must be SMB2_OPLOCK_LEVEL_LEASE (0xFF).
+        Assert.Equal((byte)Smb2OplockLevel.Lease, body[3]);
+
+        List<(uint Tag, byte[] Data)> ctx = WalkContexts(body);
+        Assert.Equal(
+            new[]
+            {
+                Smb2CreateContextTag.RequestLease,
+                Smb2CreateContextTag.QueryMaximalAccessRequest,
+                Smb2CreateContextTag.QueryOnDiskId,
+            },
+            ctx.Select(c => c.Tag).ToArray());
+
+        byte[] lease = ctx[0].Data;
+        Assert.Equal(52, lease.Length);                               // SMB2_CREATE_REQUEST_LEASE_V2
+        Assert.Equal(key, lease[0..16]);                              // LeaseKey echoes back
+        Assert.Equal((uint)Smb2LeaseState.ReadWriteHandle, BitConverter.ToUInt32(lease, 16)); // RWH
+    }
+
+    [Fact]
+    public void Response_ParsesGrantedLease()
+    {
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteBytes(new byte[Smb2Header.Size]);
+        w.WriteUInt16(89); w.WriteByte(0); w.WriteByte(0);
+        w.WriteUInt32(1);
+        for (int i = 0; i < 5; i++) w.WriteUInt64(0);
+        w.WriteUInt64(0); w.WriteUInt32(0x80); w.WriteUInt32(0);
+        w.WriteBytes(new byte[16]); // FileId
+        int contextsStart = Smb2Header.Size + 88;
+        w.WriteUInt32((uint)contextsStart);
+        // One RqLs response context: header(16) + name(4)+pad(4) + data(32) = 56.
+        var cw = new ByteWriter(ByteOrder.Little);
+        cw.WriteUInt32(0); cw.WriteUInt16(16); cw.WriteUInt16(4); cw.WriteUInt16(0); cw.WriteUInt16(24); cw.WriteUInt32(32);
+        cw.WriteUInt32(Smb2CreateContextTag.RequestLease, ByteOrder.Big);
+        cw.WriteBytes(new byte[4]);                 // name pad
+        cw.WriteBytes(new byte[16]);                // LeaseKey
+        cw.WriteUInt32((uint)Smb2LeaseState.ReadWriteHandle); // granted LeaseState
+        cw.WriteBytes(new byte[12]);                // rest of the v2 response (pad to 32)
+        byte[] contexts = cw.ToArray();
+        w.WriteUInt32((uint)contexts.Length);
+        w.WriteBytes(contexts);
+
+        var response = new Smb2CreateResponse();
+        response.Unpack(w.ToArray());
+        Assert.Equal(Smb2LeaseState.ReadWriteHandle, response.GrantedLeaseState);
+    }
+
+    [Fact]
     public void ContextsDisabled_EmitsNone()
     {
         byte[] body = new Smb2CreateRequest

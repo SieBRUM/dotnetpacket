@@ -89,7 +89,9 @@ given study.
   open; `Smb2CreateRequest` sends MxAc (maximal access) + QFid (on-disk id) like
   Windows. DH2Q (durable handle v2) is available but off by default because a real
   client only sends it with a lease/oplock — offering it alone is exactly the kind
-  of "invented combination" to avoid. A lease context (RqLs) is still a gap.
+  of "invented combination" to avoid. The lease context (RqLs v2) is sent on
+  file opens — read+handle+write on a file, read+handle on a directory (never
+  write-caching on a directory), with RequestedOplockLevel = LEASE — like Windows.
 - The NTLMv2 AUTHENTICATE target info adds the `MsvAvTargetName` pair a real client
   sends (the server SPN `cifs/<server-dns-name>`, built from the DNS computer name in
   the CHALLENGE), alongside the MIC-present `MsvAvFlags` bit. `MsvAvChannelBindings`

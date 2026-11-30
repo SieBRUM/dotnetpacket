@@ -129,6 +129,9 @@ public static class Smb2CreateContextTag
 
     /// <summary>"QFid" — SMB2_CREATE_QUERY_ON_DISK_ID.</summary>
     public const uint QueryOnDiskId = 0x51466964;
+
+    /// <summary>"RqLs" — SMB2_CREATE_REQUEST_LEASE / _V2.</summary>
+    public const uint RequestLease = 0x52714C73;
 }
 
 /// <summary>SMB2_CREATE_DURABLE_HANDLE_REQUEST_V2 Flags (MS-SMB2 2.2.13.2.11).</summary>
@@ -137,4 +140,17 @@ public enum Smb2DurableHandleV2Flags : uint
 {
     None = 0x00000000,
     Persistent = 0x00000002,
+}
+
+/// <summary>SMB2 lease states (MS-SMB2 2.2.13.2.8). A read/handle/write ("RWH") lease is 0x07.</summary>
+[Flags]
+public enum Smb2LeaseState : uint
+{
+    None = 0x00,
+    ReadCaching = 0x01,
+    HandleCaching = 0x02,
+    WriteCaching = 0x04,
+
+    /// <summary>Read + Handle + Write — the full lease a modern Windows client requests on an open.</summary>
+    ReadWriteHandle = ReadCaching | HandleCaching | WriteCaching,
 }

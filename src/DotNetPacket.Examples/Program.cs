@@ -228,6 +228,11 @@ switch (args[0])
             Console.WriteLine($"On-disk FileId (QFid context): {Hex.ToHexString(odid)}");
         }
 
+        if (open.Response.GrantedLeaseState is { } lease)
+        {
+            Console.WriteLine($"Granted lease (RqLs context): {lease}");
+        }
+
         Console.WriteLine($@"Read \\{host}\{share}\{path} ({content.Length} bytes, signing={(login.Signed ? "on" : "off")}):");
         Console.WriteLine("--------");
         Console.Out.Write(System.Text.Encoding.UTF8.GetString(content));

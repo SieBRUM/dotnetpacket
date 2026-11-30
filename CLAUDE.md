@@ -83,7 +83,7 @@ src/
     Smb2/Smb2NegotiateResponse.cs  #   SMB2 NEGOTIATE response parser
     Smb2/Smb2SessionSetup.cs       #   SMB2 SESSION_SETUP request/response
     Smb2/Smb2TreeConnect.cs        #   SMB2 TREE_CONNECT request/response
-    Smb2/Smb2Create.cs             #   SMB2 CREATE request/response (open a file) + create contexts (MxAc/QFid, DH2Q opt-in; realistic, impacket sends none)
+    Smb2/Smb2Create.cs             #   SMB2 CREATE request/response (open a file) + create contexts (RqLs lease + MxAc/QFid, DH2Q opt-in; realistic, impacket sends none)
     Smb2/Smb2ReadClose.cs          #   SMB2 READ + CLOSE request/response
     Smb2/Smb2QueryDirectory.cs     #   SMB2 QUERY_DIRECTORY (dir listing)
     Smb2/Smb2QueryInfo.cs          #   SMB2 QUERY_INFO (file / filesystem metadata)

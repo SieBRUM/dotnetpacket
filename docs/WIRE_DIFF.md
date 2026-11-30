@@ -77,6 +77,7 @@ Captured against the same Samba share, dissected with `tshark -O smb2`:
 
 | CREATE create-context | DotNetPacket (.NET) | stock impacket | Note |
 | --- | --- | --- | --- |
+| SMB2_CREATE_REQUEST_LEASE_V2 ("RqLs") | sent (RWH on a file, RH on a directory; Oplock=LEASE) | **not sent** | **impacket tell (2026-11-30)** — Windows requests a lease on essentially every open |
 | SMB2_CREATE_QUERY_MAXIMAL_ACCESS_REQUEST ("MxAc") | sent (0-length data) | **not sent** | **impacket tell** — Windows asks for effective access on the open |
 | SMB2_CREATE_QUERY_ON_DISK_ID ("QFid") | sent | **not sent** | **impacket tell** — Windows asks for the on-disk FileId/VolumeId |
 | SMB2_CREATE_DURABLE_HANDLE_REQUEST_V2 ("DH2Q") | available, **off by default** (needs a lease/oplock to be realistic) | not sent | Windows sends it with a lease; shipping it alone would be an unrealistic combination |

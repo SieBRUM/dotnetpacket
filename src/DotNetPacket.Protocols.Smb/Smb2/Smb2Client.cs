@@ -561,6 +561,8 @@ public sealed class Smb2Client : IDisposable
             // bytes stay as before.
             RequestMaximalAccess = fileCreateContexts,
             RequestOnDiskId = fileCreateContexts,
+            // A real client requests a lease on a file open (not on a named-pipe open).
+            RequestLease = fileCreateContexts,
         };
 
         (byte[] response, Smb2Header header) = Exchange(Smb2Command.Create, treeId, body.Pack());
@@ -833,6 +835,17 @@ public sealed class Smb2Client : IDisposable
 
             var header = new Smb2Header();
             header.Unpack(response);
+
+            // Skip an unsolicited OPLOCK_BREAK / LEASE_BREAK notification (MS-SMB2 2.2.23): the server
+            // sends it out of band (not a reply to our request) when another client contends for a lease
+            // we hold. We request leases but don't cache, so there is nothing to flush; keep waiting for
+            // the actual response rather than mistaking the notification for it. (Single-client lab opens
+            // essentially never see one; this just keeps the receive loop from desyncing if they do.)
+            if (header.Command == (ushort)Smb2Command.OplockBreak)
+            {
+                continue;
+            }
+
             if (header.Status != NtStatus.Pending)
             {
                 return response;

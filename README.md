@@ -44,8 +44,8 @@ A realistic, **signed**, modern-Windows-style stack, validated end-to-end agains
   SP800-108 KDF + message signing in **AES-CMAC and AES-GMAC** (following the server's negotiated
   choice, as a Win11 session does), **SMB3 session encryption** (AES-128/256-CCM/GCM
   `TRANSFORM_HEADER`, so it talks to `encrypt = required` shares), `TREE_CONNECT`,
-  `CREATE/READ/WRITE/CLOSE` with Windows-style **create contexts** (MxAc + QFid on a file open,
-  where impacket sends none), `QUERY_DIRECTORY`, `QUERY_INFO`, `SET_INFO`, `IOCTL`, and a real
+  `CREATE/READ/WRITE/CLOSE` with Windows-style **create contexts** (a lease (RqLs) + MxAc + QFid on an
+  open, where impacket sends none), `QUERY_DIRECTORY`, `QUERY_INFO`, `SET_INFO`, `IOCTL`, and a real
   **credit model** (multi-credit charge on large reads/writes + a ramping credit window, not a flat 1).
 - **DCERPC** (MSRPC) over both named pipes (`ncacn_np`) and TCP (`ncacn_ip_tcp`), with
   NTLMSSP-authenticated **sign & seal**, an NDR marshaller, and clients for `srvsvc`, `wkssvc`,
