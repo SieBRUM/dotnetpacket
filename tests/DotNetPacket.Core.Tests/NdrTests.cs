@@ -116,4 +116,55 @@ public class SrvsvcParseTests
         Assert.Equal(ShareType.Ipc, shares[1].Type);
         Assert.True(shares[1].IsSpecial);
     }
+
+    // A synthetic SESSION_INFO_1 level-1 response stub with two sessions, in NDR deferral order.
+    [Fact]
+    public void NetrSessionEnum_ParsesContainer()
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteUInt32(1);                 // Level
+        ndr.WriteUInt32(1);                 // union switch
+        ndr.WriteReferent(true);            // container pointer
+        ndr.WriteUInt32(2);                 // EntriesRead
+        ndr.WriteReferent(true);            // Buffer pointer
+        ndr.WriteUInt32(2);                 // array MaxCount
+        // elements: (cnameRef, userRef, numOpens, active, idle, userFlags) x2
+        ndr.WriteReferent(true); ndr.WriteReferent(true); ndr.WriteUInt32(3); ndr.WriteUInt32(3600); ndr.WriteUInt32(60); ndr.WriteUInt32(1);
+        ndr.WriteReferent(true); ndr.WriteReferent(true); ndr.WriteUInt32(0); ndr.WriteUInt32(120); ndr.WriteUInt32(0); ndr.WriteUInt32(0);
+        // deferred strings in element order: cname, user, cname, user
+        ndr.WriteConformantVaryingString(@"\\10.0.0.5");
+        ndr.WriteConformantVaryingString("ADMINISTRATOR");
+        ndr.WriteConformantVaryingString(@"\\10.0.0.9");
+        ndr.WriteConformantVaryingString("svc_sql");
+        ndr.WriteUInt32(2);                 // TotalEntries
+        ndr.WriteReferent(false);           // ResumeHandle
+        ndr.WriteUInt32(0);                 // return value (success)
+
+        IReadOnlyList<SessionInfo1> sessions = Srvsvc.ParseSessionEnumResponse(ndr.ToArray());
+
+        Assert.Equal(2, sessions.Count);
+        Assert.Equal(@"\\10.0.0.5", sessions[0].ClientName);
+        Assert.Equal("ADMINISTRATOR", sessions[0].UserName);
+        Assert.Equal(3u, sessions[0].NumOpens);
+        Assert.Equal(3600u, sessions[0].SecondsActive);
+        Assert.Equal(60u, sessions[0].SecondsIdle);
+        Assert.Equal("svc_sql", sessions[1].UserName);
+        Assert.Equal(120u, sessions[1].SecondsActive);
+    }
+
+    // A non-zero Win32 return value (e.g. WERR_INVALID_LEVEL 0x7C) must surface as an error, not "0".
+    [Fact]
+    public void NetrSessionEnum_ThrowsOnServerError()
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteUInt32(1);                 // Level
+        ndr.WriteUInt32(1);                 // union switch
+        ndr.WriteReferent(true);            // container pointer
+        ndr.WriteUInt32(0);                 // EntriesRead
+        ndr.WriteReferent(false);           // Buffer NULL
+        ndr.WriteUInt32(0);                 // TotalEntries
+        ndr.WriteReferent(false);           // ResumeHandle
+        ndr.WriteUInt32(0x7C);              // return value = ERROR_INVALID_LEVEL
+        Assert.Throws<System.IO.IOException>(() => Srvsvc.ParseSessionEnumResponse(ndr.ToArray()));
+    }
 }

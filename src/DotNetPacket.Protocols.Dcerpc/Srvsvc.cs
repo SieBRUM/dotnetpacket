@@ -17,6 +17,16 @@ public sealed record ShareInfo1(string Name, uint RawType, string Remark)
     public bool IsSpecial => (RawType & 0x80000000) != 0;
 }
 
+/// <summary>
+/// A SESSION_INFO_1 record (MS-SRVS 2.2.4.12): an established SMB session to the server — the client
+/// host, the user, how many files it has open, how long it has been up / idle (seconds), and the
+/// user flags. This is the "who is connected to this server" view that <c>net session</c> / netview
+/// enumerate. (Windows also offers levels 2/10/502; this uses level 1, which Samba supports — see
+/// docs/WIRE_DIFF.md.)
+/// </summary>
+public sealed record SessionInfo1(
+    string ClientName, string UserName, uint NumOpens, uint SecondsActive, uint SecondsIdle, uint UserFlags);
+
 /// <summary>A SERVER_INFO_101 record (MS-SRVS 2.2.4.41): platform, name, OS version, server type.</summary>
 public sealed record ServerInfo101(
     uint PlatformId,
@@ -55,6 +65,7 @@ public static class Srvsvc
 {
     private const ushort OpnumNetrShareEnum = 15;
     private const ushort OpnumNetrServerGetInfo = 21;
+    private const ushort OpnumNetrSessionEnum = 12;
 
     /// <summary>NetrServerGetInfo level 101 (MS-SRVS 3.1.4.17): server name, OS version, and type.</summary>
     public static ServerInfo101 NetrServerGetInfo(DcerpcPipe pipe)
@@ -207,5 +218,93 @@ public static class Srvsvc
         }
 
         return shares;
+    }
+
+    /// <summary>
+    /// NetrSessionEnum level 1 (MS-SRVS 3.1.4.8, opnum 12): enumerate the SMB sessions established to
+    /// the server — client host, user, open-file count, and active/idle seconds. Port of impacket's
+    /// <c>hNetrSessionEnum</c> at level 1. The pipe must be bound to srvsvc. Throws when the server
+    /// returns a non-zero Win32 status (e.g. WERR_INVALID_LEVEL 0x7C, which this Samba build returns
+    /// for levels 2/10/502 — see docs/WIRE_DIFF.md).
+    /// </summary>
+    public static IReadOnlyList<SessionInfo1> NetrSessionEnum(DcerpcPipe pipe)
+    {
+        byte[] responseStub = pipe.Call(OpnumNetrSessionEnum, BuildSessionEnumRequest());
+        return ParseSessionEnumResponse(responseStub);
+    }
+
+    private static byte[] BuildSessionEnumRequest()
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteReferent(present: false);                 // ServerName [in,string,unique] (NULL)
+        ndr.WriteReferent(present: false);                 // ClientName (NULL => all clients)
+        ndr.WriteReferent(present: false);                 // UserName (NULL => all users)
+        ndr.WriteUInt32(1);                                // InfoStruct.Level
+        ndr.WriteUInt32(1);                                // SESSION_ENUM_UNION switch
+        ndr.WriteReferent(present: true);                  // Level1 container pointer
+        ndr.WriteUInt32(0);                                // container.EntriesRead
+        ndr.WriteReferent(present: false);                 // container.Buffer (NULL)
+        ndr.WriteUInt32(0xFFFFFFFF);                       // PreferedMaximumLength
+        ndr.WriteReferent(present: false);                 // ResumeHandle (NULL)
+        return ndr.ToArray();
+    }
+
+    /// <summary>Parses a NetrSessionEnum level-1 response stub (exposed for tests and offline analysis).</summary>
+    public static IReadOnlyList<SessionInfo1> ParseSessionEnumResponse(byte[] stub)
+    {
+        // The call's Win32 return value is the last 4 bytes of the stub (after InfoStruct,
+        // TotalEntries, ResumeHandle). Surface a server-side error rather than silently showing 0.
+        if (stub.Length >= 4)
+        {
+            uint rc = BitConverter.ToUInt32(stub, stub.Length - 4);
+            if (rc != 0 && rc != 234 /* ERROR_MORE_DATA */)
+            {
+                throw new IOException($"NetrSessionEnum failed: Win32 error 0x{rc:X8}" +
+                    (rc == 0x7C ? " (ERROR_INVALID_LEVEL — the server does not support this info level)" : string.Empty));
+            }
+        }
+
+        var reader = new NdrReader(stub);
+
+        reader.ReadUInt32();                 // InfoStruct.Level
+        reader.ReadUInt32();                 // SESSION_ENUM_UNION switch
+        reader.ReadReferent();               // Level1 container pointer
+        uint entriesRead = reader.ReadUInt32();
+        uint bufferReferent = reader.ReadReferent();
+
+        var sessions = new List<SessionInfo1>();
+        if (bufferReferent == 0 || entriesRead == 0)
+        {
+            return sessions;
+        }
+
+        reader.ReadUInt32(); // conformant array MaxCount
+
+        // First pass: the fixed part of each SESSION_INFO_1 (embedded strings are referents here).
+        var cnameRefs = new uint[entriesRead];
+        var userRefs = new uint[entriesRead];
+        var numOpens = new uint[entriesRead];
+        var active = new uint[entriesRead];
+        var idle = new uint[entriesRead];
+        var flags = new uint[entriesRead];
+        for (int i = 0; i < entriesRead; i++)
+        {
+            cnameRefs[i] = reader.ReadReferent();
+            userRefs[i] = reader.ReadReferent();
+            numOpens[i] = reader.ReadUInt32();
+            active[i] = reader.ReadUInt32();
+            idle[i] = reader.ReadUInt32();
+            flags[i] = reader.ReadUInt32();
+        }
+
+        // Second pass: the deferred strings, in element order (client name then user name).
+        for (int i = 0; i < entriesRead; i++)
+        {
+            string cname = cnameRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            string user = userRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            sessions.Add(new SessionInfo1(cname, user, numOpens[i], active[i], idle[i], flags[i]));
+        }
+
+        return sessions;
     }
 }

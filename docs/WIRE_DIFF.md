@@ -816,6 +816,24 @@ is inherited from our LDAP stack and already documented above: the bind is a **s
 (lab), where stock dacledit uses ldap3's NTLM/Kerberos bind — the SD-flags control and the SD bytes
 are identical regardless.
 
+### srvsvc NetrSessionEnum session recon (`rpc-sessions` / `netview`) — 2026-11-30
+
+Enumerates the SMB sessions to a server (opnum 12) — the `net session` / netview "who is connected
+here" recon. The request/NDR is a faithful port (same opnum, same level-union-over-container shape as
+NetrShareEnum), so it is not itself a divergence; the enumeration *is* the detectable behavior and
+stays faithful. Two notes from the lab:
+
+- **Server-type discriminator (level support).** This Samba 4.19 DC implements NetrSessionEnum levels
+  **0 and 1** only, returning **WERR_INVALID_LEVEL (0x7C)** for levels 2, 10 and 502 — confirmed
+  against the impacket oracle (level 10 → 0x7C; level 1 → one session). A real Windows server supports
+  all of those levels, so "which NetrSessionEnum info levels succeed" separates Samba from Windows.
+  DotNetPacket uses level 1 (Samba-supported; Windows `net session` prefers 10/502).
+- **Parity check.** Against the same DC, `rpc-sessions` and impacket's `hNetrSessionEnum` level 1 both
+  return the caller's own session with identical `cname` (`127.0.0.1`), `username`
+  (`LAB\Administrator`) and `num_opens` (0). (`sesi1_time` is a per-session runtime value Samba
+  computes at query time — it can read `0xFFFFFFFF` for a just-created session — so it legitimately
+  differs between two separate client connections and is not a marshalling difference.)
+
 ### checkMSSQLStatus TDS PRELOGIN (`mssql-cbt`) — 2026-11-08
 
 First non-SMB, non-DCERPC protocol in the port: MS-TDS over TCP/1433. The example sends a single

@@ -326,6 +326,45 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-sessions":
+    case "netview":
+    {
+        // Enumerate the SMB sessions established to the server via srvsvc NetrSessionEnum (level 10) —
+        // the "who is connected to this host" recon that net session / netview perform.
+        Creds _c = Creds.ResolveOrExit(args, 1, $"usage: {args[0]} <[domain/]user[:password]@host> [port]");
+        string host = _c.Host;
+        string user = _c.User;
+        string password = _c.PasswordOrEmpty;
+        string domain = _c.DomainOrEmpty;
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Srvsvc.Pipe);
+        pipe.Bind(DcerpcInterface.Srvsvc);
+        IReadOnlyList<SessionInfo1> sessions = Srvsvc.NetrSessionEnum(pipe);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        Console.WriteLine($"Sessions on {host} (via srvsvc NetrSessionEnum level 1, {sessions.Count}):");
+        Console.WriteLine($"  {"CLIENT",-24} {"USER",-24} {"OPENS",6} {"ACTIVE",8} {"IDLE",8}");
+        foreach (SessionInfo1 s in sessions)
+        {
+            Console.WriteLine($"  {s.ClientName,-24} {s.UserName,-24} {s.NumOpens,6} {s.SecondsActive,7}s {s.SecondsIdle,7}s");
+        }
+
+        return 0;
+    }
+
     case "rpc-shares-sealed":
     {
         // Same srvsvc NetrShareEnum, but over an NTLMSSP-authenticated bind with

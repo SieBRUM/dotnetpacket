@@ -144,6 +144,15 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
 - [x] NDR encode/decode basics (`NdrWriter` / `NdrReader`): alignment, unique
       referents, conformant-varying strings
 - [x] srvsvc `NetrShareEnum` level 1 (share enumeration) — `Srvsvc.NetrShareEnum`
+- [x] srvsvc `NetrSessionEnum` level 1 (opnum 12) — enumerate the SMB sessions to a server
+      (client host, user, open-file count, active/idle seconds): the `net session` / netview recon
+      (`Srvsvc.NetrSessionEnum` / `ParseSessionEnumResponse`, `rpc-sessions` / `netview`). Checks the
+      call's Win32 return value so a server error surfaces rather than a misleading "0 sessions".
+      Validated live against the DC (returns the caller's own session, `127.0.0.1` / `LAB\Administrator`;
+      byte-for-byte the same cname/user/opens as impacket's `hNetrSessionEnum` level 1). Wire finding:
+      this Samba build implements only levels 0/1 and returns WERR_INVALID_LEVEL (0x7C) for 2/10/502,
+      which Windows supports — a server-type discriminator (see WIRE_DIFF.md). Synthetic round-trip +
+      error-path unit tests.
 - [x] NDR context handles (20-byte) + top-level [ref]/[unique] strings (`NdrWriter`/`NdrReader`)
 - [x] svcctl (`Svcctl`): OpenSCManagerW, OpenServiceW, CreateServiceW, StartServiceW,
       DeleteService, CloseServiceHandle — the psexec service-control surface
@@ -1626,3 +1635,24 @@ captures here (what differs, why, and whether it is detection-relevant).
     succeeds; `smb2-ls public` opens the directory with the read+handle lease (0x03). The pipe path
     (`rpc-passpol`, no lease) still works. Known-bytes tests pin the RqLs v2 request (Oplock=Lease,
     52-byte data, RWH state) and the granted-lease response parse. 338 tests pass.
+
+- **2026-11-30 — srvsvc NetrSessionEnum (netview-style session recon).** Added `NetrSessionEnum`
+  (MS-SRVS opnum 12, level 1) to the srvsvc client and a `rpc-sessions` / `netview` command: it
+  enumerates the SMB sessions established to a server — client host, user, open-file count, and
+  active/idle seconds — the "who is connected here" recon that `net session` and netview perform. The
+  NDR mirrors `NetrShareEnum` (a level union over a container of a conformant array of structs with
+  deferred strings). Two findings worth recording:
+  - **Return-code handling (a real correctness point).** The call's Win32 result is the last DWORD of
+    the response stub, *after* the [out] InfoStruct — a DCERPC RESPONSE, not a FAULT, so `pipe.Call`
+    returns normally even on an error. The parser now reads that trailing code and throws, so a
+    server-side failure surfaces instead of being silently reported as "0 sessions". (I hit this: an
+    early level-10 version printed "0 sessions" while the server had actually returned
+    WERR_INVALID_LEVEL.)
+  - **Wire finding / server-type discriminator.** This Samba 4.19 build implements NetrSessionEnum
+    levels **0 and 1** only and returns **WERR_INVALID_LEVEL (0x7C)** for 2, 10 and 502 (confirmed with
+    the impacket oracle: level 10 → 0x7C, level 1 → one session). Windows supports all of these levels,
+    so "which NetrSessionEnum levels succeed" distinguishes a Samba server from Windows. DotNetPacket
+    uses level 1 (Samba-supported, and richer than 0).
+  - **Validated live against the DC:** `rpc-sessions` returns the caller's own session
+    (`127.0.0.1` / `LAB\Administrator`, 0 opens), identical cname/user/opens to impacket's
+    `hNetrSessionEnum` level 1. Synthetic round-trip + error-path unit tests. 340 tests pass.

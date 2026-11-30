@@ -259,6 +259,7 @@ dotnetpacket rpc-samrdump 'LAB/Administrator:LabAdm1n!Pass@dc01.lab.local' -prox
 | --- | --- | --- | --- |
 | `dcerpc-bind` | `<target> [iface]` | — | bind a named-pipe interface over IPC$ |
 | `rpc-shares` / `rpc-shares-sealed` | `<target> [seal\|sign]` | `srvsvc` | share enum (plain / signed+sealed) |
+| `rpc-sessions` / `netview` | `<target>` | `srvsvc` | session enum — who is connected (NetrSessionEnum) |
 | `rpc-hostinfo` / `rpc-srvinfo` | `<target>` | `srvsvc`/`wkssvc` | host, OS, and server-tunable recon |
 | `rpc-services` / `rpc-svcconfig` / `rpc-svcstatus` | `<target> [service]` | `services.py` | service enum / config / live status |
 | `rpc-lsa` / `rpc-privs` / `rpc-accountrights` / `rpc-privlookup` | `<target> [sid\|privilege]` | `lsarpc` | policy, SID, privilege & rights enum; privilege name ↔ LUID |

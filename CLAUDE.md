@@ -104,7 +104,7 @@ src/
     DcerpcSecTrailer.cs            #   8-byte auth verifier header (sec_trailer)
     DcerpcRequest.cs               #   REQUEST / RESPONSE / FAULT PDUs (+ sign/seal path)
     Ndr/NdrWriter.cs / NdrReader.cs #  NDR marshalling (alignment, referents, handles, strings)
-    Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrServerGetInfo (levels 101 + 102)
+    Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrSessionEnum (session recon) + NetrServerGetInfo (levels 101 + 102)
     Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon)
     Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2 (name->SID)
@@ -230,6 +230,7 @@ dotnet run --project src/DotNetPacket.Examples -- smb-attrib-set <target> <share
 dotnet run --project src/DotNetPacket.Examples -- dcerpc-bind <target> [interface]
 dotnet run --project src/DotNetPacket.Examples -- rpc-shares <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-shares-sealed <target> [seal|sign]
+dotnet run --project src/DotNetPacket.Examples -- rpc-sessions <target>   # netview: srvsvc NetrSessionEnum (who is connected)
 dotnet run --project src/DotNetPacket.Examples -- rpc-services <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-svcconfig <target> <service>
 dotnet run --project src/DotNetPacket.Examples -- rpc-svcstatus <target> <service>
