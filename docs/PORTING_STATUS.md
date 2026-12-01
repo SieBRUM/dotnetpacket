@@ -275,6 +275,15 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
       `DcerpcPipe.BindAuthenticated`
 - [x] mgmt `rpc_mgmt_inq_if_ids` (`Mgmt`): enumerate the interface ids registered on an endpoint (rpcdump)
 - [x] Multi-context BIND (offer a second transfer syntax) + per-context BIND_ACK result-list parse (getarch / NDR64 probe)
+- [x] **Modern-Windows BIND contexts** (`DcerpcBind.OfferWindowsContexts`, on by default for the plain
+      `DcerpcPipe.Bind`) — a real Windows RPC client offers three presentation contexts on a bind: the
+      interface over NDR v2 (ctx 0, the one calls use), over NDR64 (ctx 1), and the **bind-time feature
+      negotiation (BTFN)** pseudo-syntax (ctx 2, features 0x03). impacket offers only the NDR-v2 context,
+      so a bind without NDR64/BTFN is a tool tell. We still transact over ctx 0 (NDR v2); the extra
+      contexts are purely the realistic offer. Validated live: every plain-bind rpc-* command still works
+      and tshark shows the 3-context bind, with Samba accepting ctx 0, rejecting NDR64 (no 64-bit
+      runtime) and negotiate-ACKing BTFN (see the 2026-12-01 wire note). Authenticated/sealed binds still
+      offer the single NDR-v2 context (a documented follow-up).
 - [ ] Fragmented request/response reassembly for signed/sealed PDUs over MaxXmitFrag
 - [x] ncacn_ip_tcp transport (DCERPC directly over TCP/135) — `IDcerpcTransport` +
       `TcpDcerpcTransport` (+ `SmbPipeTransport` for ncacn_np); bind/call/sign-seal is
@@ -1656,3 +1665,21 @@ captures here (what differs, why, and whether it is detection-relevant).
   - **Validated live against the DC:** `rpc-sessions` returns the caller's own session
     (`127.0.0.1` / `LAB\Administrator`, 0 opens), identical cname/user/opens to impacket's
     `hNetrSessionEnum` level 1. Synthetic round-trip + error-path unit tests. 340 tests pass.
+
+- **2026-12-01 — modern-Windows DCERPC BIND contexts (NDR64 + BTFN).** Every plain RPC bind now offers
+  the three presentation contexts a current Windows RPC runtime offers — interface/NDR v2 (ctx 0),
+  interface/NDR64 (ctx 1), and the bind-time feature negotiation pseudo-syntax
+  (6cb71c2c-9812-4540-0300-000000000000, ctx 2, features 0x03 = SecCtxMultiplexing +
+  KeepConnectionOnOrphan) — where impacket offers only the single NDR-v2 context. We keep transacting
+  over ctx 0 (NDR v2); offering NDR64 and BTFN is purely the realistic client fingerprint (and it is
+  an authentic Windows combination — Windows always pairs them). `DcerpcBind` grew a general context
+  list; `DcerpcPipe.Bind` sets `OfferWindowsContexts`. The getarch NDR64 probe (explicit
+  SecondTransferSyntax) and the authenticated/sealed binds are unchanged.
+  - **Divergence + a server-type finding.** Validated live against Samba: the whole plain-bind rpc-*
+    suite (rpc-shares/sessions/hostinfo/lsa/enumusers, …) still works, and tshark dissects the 3-context
+    bind. The BIND_ACK shows Samba **accepting ctx 0 (NDR v2)**, **provider-rejecting ctx 1 (NDR64 —
+    no 64-bit runtime)** and **negotiate-ACKing ctx 2 (BTFN)**. So both the request (3 contexts incl.
+    NDR64/BTFN vs impacket's 1) and the ack pattern (NDR64 rejected, BTFN acked) are useful signals —
+    the request separates DotNetPacket/Windows from impacket, the ack separates Samba from Windows.
+  - Known-bytes unit test pins the 3-context offer (ids 0/1/2, syntaxes NDR v2 / NDR64 / BTFN). 341
+    tests pass.

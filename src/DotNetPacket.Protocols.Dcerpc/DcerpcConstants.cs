@@ -50,6 +50,18 @@ public static class Dcerpc
     public const ushort Ndr64VersionMajor = 1;
     public const ushort Ndr64VersionMinor = 0;
 
+    /// <summary>
+    /// The bind-time feature negotiation (BTFN) "transfer syntax" a modern Windows RPC runtime offers
+    /// as an extra presentation context (MS-RPCE 3.3.1.5.3 / 2.2.2.14). It is not a real syntax: the
+    /// low bytes carry the requested feature bits — <c>0x0300</c> asks for both
+    /// SEC_CTX_MULTIPLEXING (0x01) and KEEP_CONNECTION_ON_ORPHAN (0x02) — and the server answers in the
+    /// bind-ack with a negotiate_ack carrying the features it supports. impacket never offers it, so a
+    /// bind with no BTFN context is a tool tell (see docs/WIRE_DIFF.md).
+    /// </summary>
+    public static readonly Guid BtfnTransferSyntax = new("6cb71c2c-9812-4540-0300-000000000000");
+    public const ushort BtfnVersionMajor = 1;
+    public const ushort BtfnVersionMinor = 0;
+
     /// <summary>Authentication service id: NTLMSSP (MS-RPCE 2.2.1.1.7, RPC_C_AUTHN_WINNT).</summary>
     public const byte AuthTypeNtlm = 0x0A;
 

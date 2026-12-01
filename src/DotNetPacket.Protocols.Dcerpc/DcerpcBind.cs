@@ -35,6 +35,14 @@ public sealed class DcerpcBind
 
     public ushort SecondTransferVersionMinor { get; set; }
 
+    /// <summary>
+    /// When set (and no explicit <see cref="SecondTransferSyntax"/> is given), offer the presentation
+    /// contexts a modern Windows RPC client offers: the interface over NDR v2 (context 0, the one calls
+    /// use), the same interface over NDR64 (context 1), and the bind-time feature negotiation pseudo
+    /// syntax (context 2). impacket offers only the NDR v2 context — see docs/WIRE_DIFF.md.
+    /// </summary>
+    public bool OfferWindowsContexts { get; set; }
+
     /// <summary>Optional authentication: the sec_trailer describing the token, if any.</summary>
     public DcerpcSecTrailer? AuthTrailer { get; set; }
 
@@ -52,35 +60,39 @@ public sealed class DcerpcBind
         body.WriteUInt16(MaxRecvFrag);
         body.WriteUInt32(AssocGroupId);
 
-        // p_context_elem: one context per offered transfer syntax (two when probing NDR64).
-        bool twoContexts = SecondTransferSyntax is not null;
-        body.WriteByte((byte)(twoContexts ? 2 : 1)); // n_context_elem
-        body.WriteByte(0); // reserved
+        // The transfer syntaxes to offer, one presentation context each. Context 0 is always NDR v2
+        // (the one calls use). An explicit SecondTransferSyntax (the getarch NDR64 probe) adds one
+        // context; otherwise OfferWindowsContexts adds the NDR64 + BTFN contexts a real Windows client
+        // sends. impacket offers only context 0.
+        var transfers = new List<(Guid Syntax, ushort Major, ushort Minor)>
+        {
+            (Dcerpc.NdrTransferSyntax, Dcerpc.NdrVersionMajor, Dcerpc.NdrVersionMinor),
+        };
+        if (SecondTransferSyntax is not null)
+        {
+            transfers.Add((SecondTransferSyntax.Value, SecondTransferVersionMajor, SecondTransferVersionMinor));
+        }
+        else if (OfferWindowsContexts)
+        {
+            transfers.Add((Dcerpc.Ndr64TransferSyntax, Dcerpc.Ndr64VersionMajor, Dcerpc.Ndr64VersionMinor));
+            transfers.Add((Dcerpc.BtfnTransferSyntax, Dcerpc.BtfnVersionMajor, Dcerpc.BtfnVersionMinor));
+        }
+
+        body.WriteByte((byte)transfers.Count); // n_context_elem
+        body.WriteByte(0);   // reserved
         body.WriteUInt16(0); // reserved2
 
-        // Context 0: the interface bound to NDR v2.0.
-        body.WriteUInt16(ContextId);
-        body.WriteByte(1); // n_transfer_syn
-        body.WriteByte(0); // reserved
-        body.WriteBytes(InterfaceUuid.ToByteArray());
-        body.WriteUInt16(InterfaceVersionMajor);
-        body.WriteUInt16(InterfaceVersionMinor);
-        body.WriteBytes(Dcerpc.NdrTransferSyntax.ToByteArray());
-        body.WriteUInt16(Dcerpc.NdrVersionMajor);
-        body.WriteUInt16(Dcerpc.NdrVersionMinor);
-
-        if (twoContexts)
+        for (int i = 0; i < transfers.Count; i++)
         {
-            // Context 1: the same interface offered with the alternate transfer syntax.
-            body.WriteUInt16((ushort)(ContextId + 1));
+            body.WriteUInt16((ushort)(ContextId + i)); // p_cont_id
             body.WriteByte(1); // n_transfer_syn
             body.WriteByte(0); // reserved
             body.WriteBytes(InterfaceUuid.ToByteArray());
             body.WriteUInt16(InterfaceVersionMajor);
             body.WriteUInt16(InterfaceVersionMinor);
-            body.WriteBytes(SecondTransferSyntax!.Value.ToByteArray());
-            body.WriteUInt16(SecondTransferVersionMajor);
-            body.WriteUInt16(SecondTransferVersionMinor);
+            body.WriteBytes(transfers[i].Syntax.ToByteArray());
+            body.WriteUInt16(transfers[i].Major);
+            body.WriteUInt16(transfers[i].Minor);
         }
 
         byte[] bodyBytes = body.ToArray();

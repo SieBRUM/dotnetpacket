@@ -129,6 +129,25 @@ TCP (`ncacn_ip_tcp`), and the endpoint mapper. Captured with `rpc-samr-tcp` /
 `rpc-epm-map` vs impacket's `hept_map` + a sealed samr bind, against the same
 Samba AD DC (`tools/lab-addc.sh`).
 
+### DCERPC BIND presentation contexts (`rpc-shares` and every plain-bind call) — 2026-12-01
+
+A modern Windows RPC runtime offers three presentation contexts on a bind; impacket offers one.
+Captured against Samba over the IPC$ named pipe, dissected with `tshark -O dcerpc`:
+
+| Bind presentation context | DotNetPacket (.NET) | stock impacket | Note |
+| --- | --- | --- | --- |
+| ctx 0 — interface / 32-bit NDR v2 | offered (and used) | offered (and used) | the context calls actually run on |
+| ctx 1 — interface / 64-bit NDR64 | offered | **not offered** | **impacket tell** — a real x64 Windows client offers NDR64 |
+| ctx 2 — Bind Time Feature Negotiation (`6cb71c2c-…`, features `0x03`) | offered | **not offered** | **impacket tell** — Windows always offers BTFN |
+| `n_context_elem` | **3** | **1** | the clearest discriminator |
+
+We still transact over ctx 0 (NDR v2); offering NDR64 + BTFN is purely the realistic client offer
+(and an authentic Windows combination — Windows pairs them). **Server-type signal in the ack:** Samba
+**accepts** ctx 0, **provider-rejects** ctx 1 (no 64-bit runtime) and **negotiate-ACKs** ctx 2 (BTFN) —
+so the bind-ack pattern separates Samba from a Windows server, while the 3-context request separates
+DotNetPacket/Windows from impacket. (Authenticated/sealed binds still offer the single NDR-v2 context —
+a documented follow-up.)
+
 ### DCERPC authenticated BIND — NTLMSSP over RPC (sign/seal)
 
 | Field | DotNetPacket (.NET) | stock impacket | Note |

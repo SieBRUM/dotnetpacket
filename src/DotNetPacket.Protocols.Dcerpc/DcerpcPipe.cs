@@ -56,6 +56,7 @@ public sealed class DcerpcPipe
             InterfaceVersionMajor = iface.VersionMajor,
             InterfaceVersionMinor = iface.VersionMinor,
             CallId = _callId++,
+            OfferWindowsContexts = true, // offer NDR v2 + NDR64 + BTFN, like a real Windows RPC client
         };
 
         return DcerpcBindAck.Parse(_transport.Transceive(bind.Pack()));

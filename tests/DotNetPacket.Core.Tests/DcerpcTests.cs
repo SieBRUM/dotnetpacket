@@ -53,6 +53,41 @@ public class DcerpcBindTests
         // NDR transfer syntax UUID follows the interface UUID (16) + version (4).
         byte[] ndr = pdu[52..68];
         Assert.Equal(Dcerpc.NdrTransferSyntax.ToByteArray(), ndr);
+
+        // Default: a single presentation context (n_context_elem at body offset 0 = PDU offset 24).
+        Assert.Equal(1, pdu[24]);
+    }
+
+    [Fact]
+    public void OfferWindowsContexts_OffersNdr32_Ndr64_Btfn()
+    {
+        DcerpcInterface iface = DcerpcInterface.Srvsvc;
+        byte[] pdu = new DcerpcBind
+        {
+            InterfaceUuid = iface.Uuid,
+            InterfaceVersionMajor = iface.VersionMajor,
+            InterfaceVersionMinor = iface.VersionMinor,
+            CallId = 1,
+            OfferWindowsContexts = true,
+        }.Pack();
+
+        // n_context_elem == 3 (NDR v2, NDR64, BTFN), like a modern Windows RPC client.
+        Assert.Equal(3, pdu[24]);
+
+        // Each context is 44 bytes: p_cont_id(2) n_xfer(1) rsvd(1) abstract(16+4) transfer(16+4).
+        // The first context element starts at PDU offset 28 (header 16 + 12-byte bind preamble).
+        const int ctx0 = 28;
+        const int ctxLen = 44;
+        Assert.Equal(0, BitConverter.ToUInt16(pdu, ctx0));                      // ctx 0 id
+        Assert.Equal(Dcerpc.NdrTransferSyntax.ToByteArray(), pdu[(ctx0 + 24)..(ctx0 + 40)]);
+
+        int ctx1 = ctx0 + ctxLen;
+        Assert.Equal(1, BitConverter.ToUInt16(pdu, ctx1));                      // ctx 1 id
+        Assert.Equal(Dcerpc.Ndr64TransferSyntax.ToByteArray(), pdu[(ctx1 + 24)..(ctx1 + 40)]);
+
+        int ctx2 = ctx1 + ctxLen;
+        Assert.Equal(2, BitConverter.ToUInt16(pdu, ctx2));                      // ctx 2 id
+        Assert.Equal(Dcerpc.BtfnTransferSyntax.ToByteArray(), pdu[(ctx2 + 24)..(ctx2 + 40)]);
     }
 }
 
