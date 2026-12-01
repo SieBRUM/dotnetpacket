@@ -145,13 +145,18 @@ We still transact over ctx 0 (NDR v2); offering NDR64 + BTFN is purely the reali
 (and an authentic Windows combination — Windows pairs them). **Server-type signal in the ack:** Samba
 **accepts** ctx 0, **provider-rejects** ctx 1 (no 64-bit runtime) and **negotiate-ACKs** ctx 2 (BTFN) —
 so the bind-ack pattern separates Samba from a Windows server, while the 3-context request separates
-DotNetPacket/Windows from impacket. (Authenticated/sealed binds still offer the single NDR-v2 context —
-a documented follow-up.)
+DotNetPacket/Windows from impacket. **The authenticated (NTLMSSP) and Kerberos DCE-style sealed binds
+offer the same three contexts** (2026-12-01) — a real Windows client offers the full NDR v2 + NDR64 +
+BTFN list whether or not the bind carries an auth trailer, so a sealed bind that offers only NDR v2
+would itself be a tool tell. For the Kerberos three-leg bind the `ALTER_CONTEXT` third leg repeats the
+same 3-context list as the `BIND`, matching Windows (verified on the wire: BIND and ALTER_CONTEXT both
+`n_context_elem = 3`, ids `0,1,2`).
 
 ### DCERPC authenticated BIND — NTLMSSP over RPC (sign/seal)
 
 | Field | DotNetPacket (.NET) | stock impacket | Note |
 | --- | --- | --- | --- |
+| `n_context_elem` (sign/seal bind) | **3** (NDR v2 + NDR64 + BTFN) | **1** | **impacket tell** — Windows offers the full context list on a sealed bind too (2026-12-01) |
 | Type 1 NegotiateFlags | `0xe2888235` | `0xe0888235` | differ only in `NEGOTIATE_VERSION` (`0x02000000`) |
 | Type 1 / Type 3 Version block | `10.0.19041` (NTLM rev 15) | **absent** | **impacket tell**, same as on the SMB path: impacket sends no OS version; a real Windows client does. |
 | SEAL + KEY_EXCH | set | set | both negotiate key exchange and sealing |

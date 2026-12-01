@@ -89,6 +89,37 @@ public class DcerpcBindTests
         Assert.Equal(2, BitConverter.ToUInt16(pdu, ctx2));                      // ctx 2 id
         Assert.Equal(Dcerpc.BtfnTransferSyntax.ToByteArray(), pdu[(ctx2 + 24)..(ctx2 + 40)]);
     }
+
+    [Fact]
+    public void OfferWindowsContexts_WithAuthTrailer_KeepsTrailerAligned()
+    {
+        // A sealed/authenticated bind offers the same 3 contexts as a plain one. The body is
+        // 12 + 3*44 = 144 bytes (8-aligned), so the sec_trailer follows at PDU offset 16 + 144 = 160
+        // with auth_pad_length = 0 — identical trailer layout to the single-context case.
+        DcerpcInterface iface = DcerpcInterface.Srvsvc;
+        byte[] token = { 0x4e, 0x54, 0x4c, 0x4d, 0x53, 0x53, 0x50, 0x00 }; // "NTLMSSP\0" (stand-in Type 1)
+        byte[] pdu = new DcerpcBind
+        {
+            InterfaceUuid = iface.Uuid,
+            InterfaceVersionMajor = iface.VersionMajor,
+            InterfaceVersionMinor = iface.VersionMinor,
+            CallId = 1,
+            OfferWindowsContexts = true,
+            AuthTrailer = new DcerpcSecTrailer { AuthLevel = (byte)DcerpcAuthLevel.PacketPrivacy, AuthContextId = 7 },
+            AuthToken = token,
+        }.Pack();
+
+        Assert.Equal(3, pdu[24]);                                               // still 3 contexts
+        Assert.Equal((ushort)token.Length, BitConverter.ToUInt16(pdu, 10));     // header auth_length == token len
+
+        const int bodyStart = 16;
+        const int bodyLen = 12 + 3 * 44;                                        // 144, 8-aligned
+        int trailerOffset = bodyStart + bodyLen;                                // 160
+        Assert.Equal(0, pdu[trailerOffset + 2]);                                // auth_pad_length == 0
+        // The token is the last auth_length bytes of the PDU, right after the 8-byte sec_trailer.
+        Assert.Equal(trailerOffset + DcerpcSecTrailer.Size + token.Length, pdu.Length);
+        Assert.Equal(token, pdu[(pdu.Length - token.Length)..]);
+    }
 }
 
 public class DcerpcBindAckTests

@@ -282,8 +282,14 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
       so a bind without NDR64/BTFN is a tool tell. We still transact over ctx 0 (NDR v2); the extra
       contexts are purely the realistic offer. Validated live: every plain-bind rpc-* command still works
       and tshark shows the 3-context bind, with Samba accepting ctx 0, rejecting NDR64 (no 64-bit
-      runtime) and negotiate-ACKing BTFN (see the 2026-12-01 wire note). Authenticated/sealed binds still
-      offer the single NDR-v2 context (a documented follow-up).
+      runtime) and negotiate-ACKing BTFN (see the 2026-12-01 wire note). **The authenticated (NTLMSSP
+      sign/seal) and Kerberos DCE-style sealed binds now offer the same three contexts** (2026-12-01):
+      `OfferWindowsContexts` is set on `BindAuthenticated` and `BindKerberos` (and on the Kerberos
+      `ALTER_CONTEXT` third leg, so it repeats the BIND's context list, as Windows does). The body stays
+      `12 + N*44` bytes (8-aligned for N=3), so the sec_trailer position and `auth_pad_length=0` are
+      unchanged. Validated live: `rpc-shares-sealed` (NTLM privacy), NTLM `dcsync`, and Kerberos `dcsync-k`
+      (full replication) all succeed, and tshark shows both the BIND and the ALTER_CONTEXT at
+      `n_context_elem = 3` (ids 0,1,2).
 - [ ] Fragmented request/response reassembly for signed/sealed PDUs over MaxXmitFrag
 - [x] ncacn_ip_tcp transport (DCERPC directly over TCP/135) — `IDcerpcTransport` +
       `TcpDcerpcTransport` (+ `SmbPipeTransport` for ncacn_np); bind/call/sign-seal is
@@ -1683,3 +1689,14 @@ captures here (what differs, why, and whether it is detection-relevant).
     the request separates DotNetPacket/Windows from impacket, the ack separates Samba from Windows.
   - Known-bytes unit test pins the 3-context offer (ids 0/1/2, syntaxes NDR v2 / NDR64 / BTFN). 341
     tests pass.
+- **2026-12-01 — the same 3 contexts on authenticated + Kerberos sealed binds.** `OfferWindowsContexts`
+  is now set on `DcerpcPipe.BindAuthenticated` (NTLMSSP sign/seal) and `BindKerberos` (DCE-style GSS),
+  and on the Kerberos `ALTER_CONTEXT` third leg so it repeats the BIND's context list exactly as a
+  Windows client does. A sealed bind that offered only NDR v2 (while every plain bind offered three)
+  would itself be a tool tell; now the offer is uniform. The bind body is `12 + N*44` bytes — 8-aligned
+  for N=3, as for N=1 — so the auth trailer position and `auth_pad_length = 0` are untouched (confirmed:
+  the sealed binds complete and sign/seal correctly). Validated live against Samba: `rpc-shares-sealed`
+  (NTLM PKT_PRIVACY) lists shares, NTLM `dcsync` and Kerberos `dcsync-k` both replicate Administrator's
+  secrets end-to-end ("Kerberos DRSUAPI bind accepted (DCE-style, sealed)"), and tshark shows every
+  BIND (type 11) **and** the ALTER_CONTEXT (type 14) at `n_context_elem = 3`, ids `0,1,2`. This completes
+  the DCERPC bind-realism follow-up noted under the plain-bind entry above.

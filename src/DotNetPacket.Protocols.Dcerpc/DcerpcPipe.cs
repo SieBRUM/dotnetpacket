@@ -109,6 +109,7 @@ public sealed class DcerpcPipe
             InterfaceVersionMajor = iface.VersionMajor,
             InterfaceVersionMinor = iface.VersionMinor,
             CallId = bindCallId,
+            OfferWindowsContexts = true, // offer NDR v2 + NDR64 + BTFN, like a real Windows RPC client
             AuthTrailer = new DcerpcSecTrailer { AuthLevel = (byte)level, AuthContextId = _authContextId },
             AuthToken = type1,
         };
@@ -154,6 +155,7 @@ public sealed class DcerpcPipe
             InterfaceVersionMajor = iface.VersionMajor,
             InterfaceVersionMinor = iface.VersionMinor,
             CallId = bindCallId,
+            OfferWindowsContexts = true, // offer NDR v2 + NDR64 + BTFN, like a real Windows RPC client
             AuthTrailer = new DcerpcSecTrailer
             {
                 AuthType = Dcerpc.AuthTypeGssNegotiate,
@@ -190,6 +192,7 @@ public sealed class DcerpcPipe
             InterfaceVersionMinor = iface.VersionMinor,
             CallId = bindCallId,
             PduType = DcerpcPduType.AlterContext,
+            OfferWindowsContexts = true, // match the BIND's context list in the third leg (bind and alter agree)
             AuthTrailer = new DcerpcSecTrailer
             {
                 AuthType = Dcerpc.AuthTypeGssNegotiate,
