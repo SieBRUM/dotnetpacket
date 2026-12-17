@@ -131,8 +131,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started
       (`smb2-login` still STATUS_SUCCESS; tshark shows `ntlmssp.ntlmv2_response.target_name =
       cifs/vm.lab.local`). Known-bytes test. MsvAvChannelBindings stays omitted on purpose (a TLS
       channel concept; not sent on plain SMB by Windows or impacket). See the 2026-11-29 wire note.
-- [ ] NEGOTIATE_KEY_EXCH + sealed GSS signing (realism gap — see REALISM.md / notes below)
-- [ ] NTLM signing/sealing of subsequent SMB2 messages
+- [x] NEGOTIATE_KEY_EXCH + sealed GSS mechListMIC on the SMB login (2026-12-17; see dated note below)
+- [ ] NTLM signing/sealing of subsequent SMB2 messages (SMB uses SMB3 signing/transform, not NTLM GSS, for these)
 
 ### DCERPC (`DotNetPacket.Protocols.Dcerpc`)
 
@@ -1776,3 +1776,19 @@ captures here (what differs, why, and whether it is detection-relevant).
   `smb2-login` still reaches Round 2 STATUS_SUCCESS / AUTHENTICATED. A unit test asserts the pair is
   absent by default and all-zero/16-byte when enabled. 352 tests pass. See docs/WIRE_DIFF.md
   (2026-12-17, MsvAvChannelBindings note).
+- **2026-12-17 — NTLM key exchange (NEGOTIATE_KEY_EXCH) on the SMB login, with the sealed mechListMIC.**
+  Closed the long-standing realism gap (previously unchecked): the SMB NTLM path now sets
+  `NEGOTIATE_KEY_EXCH` + `NEGOTIATE_SEAL`, generates a random 16-byte ExportedSessionKey, RC4-wraps it
+  under the NTLMv2 SessionBaseKey into the Type 3 `EncryptedRandomSessionKey`, and derives the SMB
+  session/signing/encryption keys from that exported key — exactly as Windows and impacket do. Our old
+  SMB path used the raw base key (flags `0xa2888215`, no key exchange), matching neither (a .NET tell).
+  The non-obvious part: with SEAL negotiated the SPNEGO **mechListMIC must be sealed** (its 8-byte
+  checksum RC4-encrypted, MS-NLMP 3.4.4.1) — an unsealed MIC drew `STATUS_ACCESS_DENIED` from Samba. We
+  produce the sealed MIC through the existing `NtlmSecurityContext.Wrap(mechTypes, toSeal: null)` (the
+  same code path as DCERPC sign/seal), at seq 0. Only the SMB NTLM login path was changed; the DCERPC,
+  LDAP and relay NTLM paths are untouched. Validated live against Samba (`kx2.pcap`): Type 3 shows
+  `Negotiate Key Exchange: Set` + a 16-byte Session Key + a sealed mechListMIC, SPNEGO
+  `accept-completed`, SESSION_SETUP `STATUS_SUCCESS`, and a **signed** `smb2-ls sysvol` returns the
+  listing (signing key derived from the exported key → both sides agree). A unit test asserts the Type 3
+  carries the KEY_EXCH flag + a non-zero 16-byte EncryptedRandomSessionKey with key exchange, and neither
+  without. 353 tests pass. See docs/WIRE_DIFF.md (2026-12-17, key-exchange note).

@@ -164,13 +164,40 @@ the directory-enumeration info class is a clean request-side discriminator — W
 
 | Field | DotNetPacket (.NET) | stock impacket | Note |
 | --- | --- | --- | --- |
-| Type 1 NegotiateFlags | `0xa2888215` | `0xe0888235` | different sets; impacket sets SEAL + KEY_EXCH, DotNetPacket is signing-oriented |
+| Type 1 NegotiateFlags | `0xe2888235` (SEAL + KEY_EXCH + VERSION) | `0xe0888235` (SEAL + KEY_EXCH) | **near-match (2026-12-17).** Both now set SEAL + KEY_EXCH; DotNetPacket additionally sets NEGOTIATE_VERSION (it also sends the Version block, which impacket omits). Previously `0xa2888215` (no KEY_EXCH) — a .NET tell; see the dated key-exchange note below. |
+| Type 3 EncryptedRandomSessionKey | present (RC4-wrapped random key); SMB session key = that key | present | **convergence (2026-12-17).** Windows and impacket both do NTLM key exchange; DotNetPacket previously used the raw NTLMv2 base key as the SMB session key. |
+| Type 3 SPNEGO mechListMIC | **sealed** GSS signature (8-byte checksum RC4-encrypted) | sealed | matches now that SEAL + KEY_EXCH are negotiated; see the dated note. |
 | Type 1 **Version block** | `10.0.19041` (NTLM rev 15) | **absent** | **Strong impacket tell.** A real Windows client always sends the OS version; impacket omits it entirely. |
 | Type 3 Version block | `10.0.19041` | absent | same |
 | Type 3 MIC | present | present | both send a MIC |
 | Type 3 target info `MsvAvTargetName` | `cifs/<server-dns-name>` | `cifs/<server-dns-name>` | **convergence (2026-11-29).** Both match Windows; DotNetPacket previously **omitted** this pair, which was its own tell — now closed. |
 | Type 3 target info `MsvAvChannelBindings` | all-zero 16-byte token (0x000A) | **not sent** on plain SMB | **impacket tell (2026-12-17).** A real Windows SMB client's NTLM SSPI always emits an all-zero MsvAvChannelBindings on a non-TLS channel ([MS-NLMP] 2.2.2.1); impacket sends the pair only when a caller passes an explicit binding (its EPA relay paths). See the dated note below. |
 | Type 3 Workstation | NetBIOS-shaped host name (uppercase, ≤15, e.g. `VM`) | empty by default | **2026-12-17.** impacket leaves the workstation empty; a real Windows client sends its uppercase NetBIOS computer name. DotNetPacket previously sent `Environment.MachineName` verbatim — a lowercase/long .NET-on-Linux host name was its own platform tell; now shaped to a NetBIOS-legal name (consistent with the stable SMB2 ClientGuid). |
+
+### NTLM key exchange on the SMB login — the exported session key + sealed mechListMIC (`smb2-login`) — 2026-12-17
+
+A real Windows SMB client authenticates with **NTLM key exchange**: the Type 1/Type 3 set
+`NEGOTIATE_KEY_EXCH` (and `NEGOTIATE_SEAL`), the client generates a random 16-byte
+**ExportedSessionKey**, RC4-wraps it under the KeyExchangeKey (= the NTLMv2 SessionBaseKey) into the
+Type 3's `EncryptedRandomSessionKey` field, and the **SMB session key is that random key** — not the
+raw NTLMv2 base key. impacket does the same. DotNetPacket's SMB path previously skipped key exchange
+(flags `0xa2888215`, no `EncryptedRandomSessionKey`), so its SMB session key was the base key — a shape
+matching **neither** Windows nor impacket, i.e. a .NET-client tell. (It was dropped originally to keep
+the SPNEGO mechListMIC deterministic.)
+
+The subtlety that makes this more than a flag flip: once `NEGOTIATE_SEAL` is negotiated, the SPNEGO
+**mechListMIC must be a *sealed* GSS signature** — its 8-byte HMAC-MD5 checksum is RC4-encrypted with
+the client sealing key's keystream (MS-NLMP 3.4.4.1), not a plain MIC. Sending key exchange with an
+*unsealed* mechListMIC gets `STATUS_ACCESS_DENIED` from Samba (observed). DotNetPacket now produces the
+sealed MIC via the same `NtlmSecurityContext` it uses for DCERPC sign/seal
+(`Wrap(mechTypes, toSeal: null)` at seq 0). The SMB 3.1.1 signing/encryption keys then derive from the
+exported key on both sides. Verified live against the Samba lab (`kx2.pcap`): Wireshark shows the Type 3
+with `Negotiate Key Exchange: Set`, a 16-byte `Session Key`, and a sealed `mechListMIC`
+(`0100…<encrypted checksum>…00000000`); SPNEGO `negResult: accept-completed`; SESSION_SETUP returns
+`0x00000000`; and a **signed** `smb2-ls sysvol` (signing key derived from the exported key) returns the
+listing — proving both sides agree on the random key. **Detection takeaway:** this closes a .NET tell —
+an SMB NTLM login that omits `EncryptedRandomSessionKey`/`NEGOTIATE_KEY_EXCH` looks like neither Windows
+nor impacket.
 
 ### NTLMv2 MsvAvChannelBindings — the all-zero token Windows always sends (`smb2-login`) — 2026-12-17
 

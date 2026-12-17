@@ -280,9 +280,14 @@ public sealed class Smb2Client : IDisposable
             return LoginKerberos(domain, user, password);
         }
 
+        // KeyExchange: a real Windows SMB client (and impacket) sets NEGOTIATE_KEY_EXCH + NEGOTIATE_SEAL
+        // and ships an RC4-wrapped random ExportedSessionKey in the Type 3; the SMB session key is then
+        // that random key, not the raw NTLMv2 base key. Omitting it looked like neither Windows nor
+        // impacket — a .NET-client tell. Because SEAL is negotiated, the SPNEGO mechListMIC must be a
+        // *sealed* GSS signature (its 8-byte checksum RC4-encrypted), which we produce below.
         // IncludeChannelBindings: a real Windows SMB client's NTLM SSPI always emits an all-zero
         // MsvAvChannelBindings on this non-TLS channel; impacket sends none (see docs/WIRE_DIFF.md).
-        var ntlm = new NtlmClient { IncludeChannelBindings = true };
+        var ntlm = new NtlmClient { KeyExchange = true, IncludeChannelBindings = true };
 
         // Round 1: SPNEGO(NegTokenInit) wrapping the NTLM NEGOTIATE (Type 1).
         byte[] spnegoInit = Spnego.WrapInitialToken(ntlm.CreateNegotiate());
@@ -300,8 +305,13 @@ public sealed class Smb2Client : IDisposable
 
         // Round 2: SPNEGO(NegTokenResp) wrapping the NTLM AUTHENTICATE (Type 3) + mechListMIC.
         NtlmAuthResult auth = ntlm.CreateAuthenticate(challenge, domain, user, password);
-        byte[] signingKey = NtlmCrypto.ClientSigningKey(auth.SessionKey);
-        byte[] mechListMic = NtlmCrypto.GssMic(signingKey, 0, Spnego.NtlmMechListDer);
+        // The mechListMIC is a GSS per-message signature over the SPNEGO mechTypes at seq 0. With
+        // NEGOTIATE_SEAL negotiated (the key-exchange path), its 8-byte checksum is RC4-sealed —
+        // exactly what NtlmSecurityContext.Wrap(…, toSeal: null) produces for the first message;
+        // without SEAL it is the plain extended-session-security MIC.
+        byte[] mechListMic = ntlm.KeyExchange
+            ? new NtlmSecurityContext(auth.SessionKey).Wrap(Spnego.NtlmMechListDer, toSeal: null).Signature
+            : NtlmCrypto.GssMic(NtlmCrypto.ClientSigningKey(auth.SessionKey), 0, Spnego.NtlmMechListDer);
         byte[] spnegoResp = Spnego.WrapResponseToken(auth.Message, mechListMic);
 
         (byte[] request2, byte[] response2) = SendSessionSetup(spnegoResp, _sessionId);

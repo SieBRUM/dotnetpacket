@@ -94,14 +94,19 @@ given study.
   write-caching on a directory), with RequestedOplockLevel = LEASE — like Windows.
 - The NTLMv2 AUTHENTICATE target info adds the `MsvAvTargetName` pair a real client
   sends (the server SPN `cifs/<server-dns-name>`, built from the DNS computer name in
-  the CHALLENGE), alongside the MIC-present `MsvAvFlags` bit. `MsvAvChannelBindings`
-  is intentionally **not** added on plain SMB — it is a TLS channel-binding concept
-  (LDAPS/HTTPS EPA), not something Windows puts on an unwrapped SMB auth.
-- Remaining auth realism gaps (each a potential discriminator): NTLM
-  `NEGOTIATE_KEY_EXCH` + RC4-sealed GSS signing is not done (dropped to keep the
-  mechListMIC deterministic); and Kerberos is not offered inside SPNEGO on the NTLM
-  path (a domain-joined Windows client prefers Kerberos over NTLM — NTLM-only is
-  itself a signal in an AD environment).
+  the CHALLENGE), alongside the MIC-present `MsvAvFlags` bit. As of 2026-12-17 the SMB
+  login also sends the all-zero `MsvAvChannelBindings` (0x000A, 16 bytes) that Windows'
+  NTLM SSPI always emits on a non-TLS channel ([MS-NLMP] 2.2.2.1) — a real TLS binding
+  value would be supplied for an LDAPS/HTTPS EPA bind.
+- NTLM **key exchange** is done on the SMB login as of 2026-12-17: `NEGOTIATE_KEY_EXCH`
+  + `NEGOTIATE_SEAL` are set, a random ExportedSessionKey is RC4-wrapped into the Type 3,
+  and — because SEAL is negotiated — the SPNEGO mechListMIC is a **sealed** GSS signature
+  (checksum RC4-encrypted via `NtlmSecurityContext`). This matches Windows/impacket; our
+  old base-key shape matched neither. See docs/WIRE_DIFF.md (2026-12-17).
+- Remaining auth realism gap (a potential discriminator): Kerberos is not offered inside
+  SPNEGO on the NTLM path (a domain-joined Windows client prefers Kerberos over NTLM —
+  NTLM-only is itself a signal in an AD environment; the dedicated `-k` path does use
+  Kerberos).
 
 ## How to check realism
 

@@ -102,6 +102,32 @@ public class NtlmClientMessageTests
         Assert.Equal(new byte[16], cb!); // all zeros, 16 bytes
     }
 
+    [Fact]
+    public void Authenticate_WithKeyExchange_ShipsEncryptedRandomSessionKey()
+    {
+        // With KeyExchange the Type 3 sets NEGOTIATE_KEY_EXCH and carries a 16-byte
+        // EncryptedRandomSessionKey; the returned session key is the random exported key (not the
+        // NTLMv2 base key), matching a real Windows SMB client. Without it, neither is present.
+        const uint NegotiateKeyExch = 0x40000000;
+        byte[] challenge = BuildChallenge();
+
+        var plainClient = new NtlmClient();
+        plainClient.CreateNegotiate(); // sets the negotiated flag set (no KEY_EXCH here)
+        NtlmAuthResult plain = plainClient.CreateAuthenticate(challenge, "WORKGROUP", "labuser", "Passw0rd!");
+        Assert.Equal(0u, BitConverter.ToUInt32(plain.Message, 60) & NegotiateKeyExch); // flags@60: KEY_EXCH clear
+        Assert.Equal(0, BitConverter.ToUInt16(plain.Message, 52));                     // SessionKey field empty
+
+        var kxClient = new NtlmClient { KeyExchange = true };
+        kxClient.CreateNegotiate(); // KeyExchange adds NEGOTIATE_SEAL | NEGOTIATE_KEY_EXCH to the flags
+        NtlmAuthResult kx = kxClient.CreateAuthenticate(challenge, "WORKGROUP", "labuser", "Passw0rd!");
+        Assert.Equal(NegotiateKeyExch, BitConverter.ToUInt32(kx.Message, 60) & NegotiateKeyExch); // flags@60: KEY_EXCH set
+        int skLen = BitConverter.ToUInt16(kx.Message, 52);
+        int skOff = (int)BitConverter.ToUInt32(kx.Message, 56);
+        Assert.Equal(16, skLen);
+        Assert.NotEqual(new byte[16], kx.Message[skOff..(skOff + skLen)]); // RC4-wrapped key, non-zero
+        Assert.Equal(16, kx.SessionKey.Length);
+    }
+
     // Lifts the NTLMv2 target-info AV pairs out of a Type 3 message's NtChallengeResponse.
     private static AvPairs ParseNtlmv2AvPairs(byte[] type3)
     {
