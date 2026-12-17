@@ -125,7 +125,8 @@ src/
     DcerpcPipe.cs                  #   drives bind/sign-seal/call over an IDcerpcTransport
   DotNetPacket.Protocols.Ldap/        # LDAP (RFC 4511) bind + search over TCP
     LdapResultCode.cs              #   bind result codes (strongerAuthRequired, saslBindInProgress)
-    LdapConnection.cs              #   BER LDAPMessage: GSS-SPNEGO NTLM bind (signing probe) + simple bind + search + add/modify/delete
+    LdapConnection.cs              #   BER LDAPMessage: GSS-SPNEGO NTLM sign+seal bind (NtlmBind, the default recon bind) + signing probe + simple bind (-ldap-simple-bind / -ldaps) + search + add/modify/delete
+    NtlmLdapSealer.cs              #   NTLM SASL sign-and-seal for a GSS-SPNEGO LDAP bind (impacket spnego.SPNEGOCipher): mechListMIC + per-PDU seal/unseal
     LdapSearch.cs                  #   SearchRequest filters (and/or/equality/present/not/extensibleMatch/raw) + SearchResultEntry types
     ILdapSealer.cs                 #   seal/unseal abstraction for a Kerberos (GSS-SPNEGO) bound connection (impl in Examples; keeps Ldap free of Krb5)
     LdapSid.cs                     #   SID binary <-> canonical string (MS-DTYP)
@@ -184,8 +185,8 @@ src/
     TdsClient.cs                   #   TDS packet framing over TCP/1433 (impacket tds.MSSQL)
   DotNetPacket.Examples/              # CLI, the impacket examples/ equivalent
     Program.cs                     #   command dispatcher + sample commands
-    GlobalOptions.cs               #   impacket-style global flags: -hashes (pass-the-hash), -aesKey (AES overpass-the-hash), -no-pass, -k (Kerberos; probes KDC, prefers AES-256), -ccache/KRB5CCNAME (use a saved TGT), -save-ccache, -dc-ip, -target-ip, -ldaps (LDAP over TLS/636), -smb3-seal (SMB3 encryption), -client-guid (pin the stable SMB2 ClientGuid), -proxy, -verbose/-v + -debug (wire trace: per-message summaries / hex dumps on stderr, every command)
-    LdapAuth.cs                    #   LDAP connect+bind helper: simple bind, or -k Kerberos GSS-SPNEGO bind for ldap/<host> + GSS sealing (mutual auth -> AP-REP acceptor subkey)
+    GlobalOptions.cs               #   impacket-style global flags: -hashes (pass-the-hash), -aesKey (AES overpass-the-hash), -no-pass, -k (Kerberos; probes KDC, prefers AES-256), -ccache/KRB5CCNAME (use a saved TGT), -save-ccache, -dc-ip, -target-ip, -ldaps (LDAP over TLS/636), -ldap-simple-bind (force cleartext LDAP bind instead of the default NTLM sign+seal bind), -smb3-seal (SMB3 encryption), -client-guid (pin the stable SMB2 ClientGuid), -proxy, -verbose/-v + -debug (wire trace: per-message summaries / hex dumps on stderr, every command)
+    LdapAuth.cs                    #   LDAP connect+bind helper: default GSS-SPNEGO NTLM sign+seal bind (realistic; was cleartext simple bind), -ldap-simple-bind forces cleartext, -ldaps TLS simple bind, or -k Kerberos GSS-SPNEGO bind for ldap/<host> + GSS sealing (mutual auth -> AP-REP acceptor subkey)
 tests/
   DotNetPacket.Core.Tests/            # xUnit tests (round-trip + known-bytes)
 docs/

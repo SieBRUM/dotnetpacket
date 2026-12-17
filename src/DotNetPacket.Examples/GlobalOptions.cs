@@ -33,6 +33,14 @@ internal static class GlobalOptions
     public static bool UseLdaps { get; set; }
 
     /// <summary>
+    /// <c>-ldap-simple-bind</c> was given: force a cleartext LDAP simple bind on plaintext 389 instead of
+    /// the default GSS-SPNEGO (NTLM) sign-and-seal bind. Off by default — a real Windows client and
+    /// impacket (default <c>signing=True</c>) sign+seal, so the sealed bind is the realistic path; this
+    /// flag is an escape hatch for a server that rejects the sealed bind or for byte-level comparison.
+    /// </summary>
+    public static bool LdapSimpleBind { get; set; }
+
+    /// <summary>
     /// True when authentication does not need a password because a ticket or a hash was supplied
     /// (<c>-hashes</c> / <c>-aesKey</c> / a loaded ccache / <c>-no-pass</c>) — the impacket behaviour
     /// where the password is optional in those cases.
@@ -80,6 +88,11 @@ internal static class GlobalOptions
                     // refuses plaintext binds (LDAP signing / channel binding enforced). impacket: -use-ldaps.
                     UseLdaps = true;
                     Console.Error.WriteLine("[*] LDAPS enabled (-ldaps): LDAP tools connect over TLS on port 636.");
+                    break;
+                case "-ldap-simple-bind":
+                    // Force a cleartext LDAP simple bind instead of the default NTLM sign-and-seal bind.
+                    LdapSimpleBind = true;
+                    Console.Error.WriteLine("[*] LDAP simple bind forced (-ldap-simple-bind): cleartext bind on 389 instead of the sealed GSS-SPNEGO bind.");
                     break;
                 case "-client-guid" when i + 1 < args.Length:
                     // Pin the SMB2 ClientGuid (a GUID string or 32 hex) to reproduce a specific host

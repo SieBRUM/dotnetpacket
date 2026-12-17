@@ -1792,3 +1792,27 @@ captures here (what differs, why, and whether it is detection-relevant).
   listing (signing key derived from the exported key → both sides agree). A unit test asserts the Type 3
   carries the KEY_EXCH flag + a non-zero 16-byte EncryptedRandomSessionKey with key exchange, and neither
   without. 353 tests pass. See docs/WIRE_DIFF.md (2026-12-17, key-exchange note).
+- **2026-12-17 — LDAP recon default bind is now a GSS-SPNEGO (NTLM) sign-and-seal bind, not a cleartext
+  simple bind.** The non-`-k`, non-`-ldaps` LDAP path (GetADUsers, GetADComputers, findDelegation,
+  GetLAPSPassword, and every other recon command that goes through `LdapAuth.ConnectAndBind`) previously
+  did an LDAP **simple bind** on plaintext 389 — the password and every query/attribute in cleartext, a
+  behaviour neither a real Windows client nor impacket (whose `LDAPConnection` default is `signing=True`)
+  exhibits, and one a signing-required DC refuses with `strongerAuthRequired`. It now performs a three-leg
+  GSS-SPNEGO NTLMSSP bind (Type 1 with `KEY_EXCH|SIGN|ALWAYS_SIGN|SEAL`, the DC's Type 2, Type 3 NTLMv2 +
+  MIC + key exchange, carrying a sealed SPNEGO `mechListMIC`) and then signs-and-seals every subsequent
+  PDU. New `NtlmLdapSealer` (`src/DotNetPacket.Protocols.Ldap/NtlmLdapSealer.cs`) ports impacket's
+  `spnego.SPNEGOCipher` (extended-session-security + key-exchange): directional sign/seal keys from the
+  exported session key, the 8-byte checksum RC4-sealed by the sending handle, the mechListMIC signed at
+  sequence 0 with a cipher reset so the first wrapped PDU rides a fresh keystream at sequence 1, and the
+  4-byte-length + `signature(16) || sealedBody` SASL framing (reusing `LdapConnection`'s existing
+  `EnableSealing`/`ReadSealedMessage` plumbing from the Kerberos path). `-ldap-simple-bind` forces the old
+  cleartext path (escape hatch / byte comparison); `-ldaps` keeps the TLS simple bind (the channel already
+  protects it); `-k` keeps the Kerberos GSS bind. The Type 3 blob diverges from impacket exactly as the
+  SMB path does — a NetBIOS-shaped Workstation name (impacket sends empty) and an all-zero
+  MsvAvChannelBindings pair (impacket sends none on a non-TLS LDAP bind) — so this is both a realism fix
+  (no more cleartext bind) and a wire divergence from the Python tool. Validated live against the Samba DC
+  (LAB.LOCAL): `get-adusers all`, `get-adcomputers`, and `find-delegation` all return their results through
+  the sealed bind, with zero cleartext `sAMAccountName`/account names on the wire; `-ldap-simple-bind` still
+  returns the same results via the cleartext path. Three `NtlmLdapSealer` unit tests (wrap layout + sealed
+  checksum, mechListMIC reset-and-advance, keystream-synced unwrap); 356 tests pass. See docs/WIRE_DIFF.md
+  (2026-12-17, LDAP sealed-bind note).

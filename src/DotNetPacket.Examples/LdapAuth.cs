@@ -35,9 +35,20 @@ internal static class LdapAuth
             // Over TLS the channel is already sealed, so don't stack a GSS seal on top of it.
             bind = KerberosBind(ldap, host, domainFqdn, user, password, seal: !ldaps);
         }
+        else if (ldaps || GlobalOptions.LdapSimpleBind)
+        {
+            // Under TLS the channel already protects the password, and -ldap-simple-bind forces the
+            // cleartext path explicitly; otherwise we never send a bare password over plaintext 389.
+            bind = ldap.SimpleBind(bindName, password);
+        }
         else
         {
-            bind = ldap.SimpleBind(bindName, password);
+            // Default on plaintext 389: a GSS-SPNEGO (NTLM) sign-and-seal bind, as a real Windows LDAP
+            // client and impacket (signing=True) do — the password never crosses the wire in cleartext
+            // and the DC's LDAP-signing policy is satisfied. The NTLMv2 domain is the FQDN, exactly as
+            // the validated SMB login path passes it (Samba accepts it). user/domain split off bindName.
+            string user = bindName.Contains('@') ? bindName[..bindName.IndexOf('@')] : bindName;
+            bind = ldap.NtlmBind(user, password, domainFqdn);
         }
 
         return ldap;

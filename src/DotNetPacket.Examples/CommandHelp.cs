@@ -408,6 +408,8 @@ internal static class CommandHelp
         "  -no-pass          do not require a password (use with -hashes / -k / a ccache).\n" +
         "  -ldaps            connect the LDAP tools over TLS (port 636); a simple bind then works on a\n" +
         "                    DC that refuses plaintext binds (LDAP signing / channel binding enforced).\n" +
+        "  -ldap-simple-bind force a cleartext LDAP simple bind instead of the default NTLM sign+seal bind\n" +
+        "                    (the default on plaintext 389 is a GSS-SPNEGO sealed bind, like Windows/impacket).\n" +
         "  -smb3-seal        encrypt the SMB session (AES-CCM/GCM); needed for an 'encrypt=required' share.\n" +
         "  -client-guid G    pin the SMB2 ClientGuid (GUID or 32 hex); default is a stable per-machine GUID.\n" +
         "  -ccache FILE      use a saved TGT (also honours $KRB5CCNAME).  -save-ccache FILE writes one.\n" +

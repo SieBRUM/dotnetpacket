@@ -103,6 +103,16 @@ given study.
   and — because SEAL is negotiated — the SPNEGO mechListMIC is a **sealed** GSS signature
   (checksum RC4-encrypted via `NtlmSecurityContext`). This matches Windows/impacket; our
   old base-key shape matched neither. See docs/WIRE_DIFF.md (2026-12-17).
+- **LDAP recon no longer binds in cleartext** (2026-12-17). The default bind for the
+  password-based LDAP commands (GetADUsers/GetADComputers/findDelegation/GetLAPSPassword…)
+  on plaintext 389 is a GSS-SPNEGO **NTLM sign-and-seal** bind, then every PDU is sealed —
+  as a real Windows client and impacket (`signing=True`) do. A cleartext LDAP simple bind
+  (the old default) matched neither and is refused by a signing-required DC; it is now only
+  used under `-ldaps` (TLS already seals it) or when forced with `-ldap-simple-bind`. The
+  sealed Type 3 carries the same Windows-shaped, impacket-divergent fields as the SMB path
+  (NetBIOS Workstation, all-zero MsvAvChannelBindings, `ldap/<host>` target name). The seal
+  layer (`NtlmLdapSealer`) ports impacket's `spnego.SPNEGOCipher`. See docs/WIRE_DIFF.md
+  (2026-12-17, LDAP sealed-bind note).
 - Remaining auth realism gap (a potential discriminator): Kerberos is not offered inside
   SPNEGO on the NTLM path (a domain-joined Windows client prefers Kerberos over NTLM —
   NTLM-only is itself a signal in an AD environment; the dedicated `-k` path does use

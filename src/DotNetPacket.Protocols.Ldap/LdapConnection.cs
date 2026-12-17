@@ -204,6 +204,57 @@ public sealed class LdapConnection : IDisposable
     }
 
     /// <summary>
+    /// Performs a credentialed GSS-SPNEGO (NTLMSSP) sign-and-seal bind — the authentication a modern
+    /// Windows LDAP client, and impacket's <c>LDAPConnection</c> with its default <c>signing=True</c>,
+    /// use on a plaintext (389) connection in place of a cleartext simple bind. Three legs:
+    /// NEGOTIATE (Type 1, signing/seal flags) → the DC's CHALLENGE (Type 2) → AUTHENTICATE (Type 3,
+    /// NTLMv2 + MIC + key exchange) carrying the SPNEGO <c>mechListMIC</c>. On success, when
+    /// <paramref name="seal"/> is set, SASL sign-and-seal is enabled so every subsequent PDU is
+    /// wrapped (see <see cref="NtlmLdapSealer"/>) — the DC's LDAP-signing / sealing policy is then
+    /// satisfied, where a plaintext simple bind on 389 would be refused with <c>strongerAuthRequired</c>.
+    /// </summary>
+    /// <param name="spnService">MsvAvTargetName SPN service prefix (default <c>ldap</c>); the client
+    /// completes it with the DNS computer name the DC echoes in its CHALLENGE.</param>
+    public LdapBindResponse NtlmBind(string user, string password, string domain, string spnService = "ldap", bool seal = true)
+    {
+        var ntlm = new NtlmClient
+        {
+            KeyExchange = true,                 // NEGOTIATE_SEAL + KEY_EXCH: a random exported session key
+            IncludeChannelBindings = !IsTls,    // Windows sends the all-zero channel-bindings pair off-TLS
+            TargetSpnService = spnService,      // MsvAvTargetName = "ldap/<server-dns-name>"
+        };
+
+        byte[] negotiate = ntlm.CreateNegotiate();                       // NTLM Type 1
+        LdapBindResponse first = SaslBind(GssSpnego, Spnego.WrapInitialToken(negotiate));
+        if (!first.SaslInProgress)
+        {
+            return first; // server refused the first leg (or answered outright)
+        }
+
+        byte[] type2 = Spnego.ExtractResponseToken(first.ServerSaslCreds); // NTLM Type 2 (challenge)
+        NtlmAuthResult auth = ntlm.CreateAuthenticate(type2, domain, user, password); // NTLM Type 3
+
+        // The final SASL token carries a sealed mechListMIC (computed at sequence 0, which also arms the
+        // sealer for sequence 1 onward). The bind legs themselves ride unsealed; sealing is switched on
+        // only after the bind succeeds, so the first wrapped PDU is the first post-bind operation.
+        byte[]? mechListMic = null;
+        NtlmLdapSealer? sealer = null;
+        if (seal)
+        {
+            sealer = new NtlmLdapSealer(auth.SessionKey);
+            mechListMic = sealer.SignMechListMic(Spnego.NtlmMechListDer);
+        }
+
+        LdapBindResponse final = SaslBind(GssSpnego, Spnego.WrapResponseToken(auth.Message, mechListMic));
+        if (final.Success && sealer is not null)
+        {
+            EnableSealing(sealer);
+        }
+
+        return final;
+    }
+
+    /// <summary>
     /// Performs an LDAP simple bind (RFC 4511 4.2): name (a DN or UPN) + password in the
     /// <c>simple [0]</c> CHOICE. The password crosses the wire in cleartext, so a real
     /// deployment does this only under TLS; the lab allows it on plaintext 389 for validation

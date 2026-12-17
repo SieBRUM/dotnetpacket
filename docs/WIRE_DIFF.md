@@ -1037,6 +1037,49 @@ TDS client, not a minimal probe.
   Capturing against a real MSSQL instance (and the Windows `sqlcmd`/.NET `SqlClient` PRELOGIN as the
   third column) is the remaining diff work.
 
+### LDAP recon bind: GSS-SPNEGO NTLM sign-and-seal, not cleartext simple bind (`get-adusers` et al.) — 2026-12-17
+
+The default bind for every password-based (non-`-k`), non-`-ldaps` LDAP recon command — GetADUsers,
+GetADComputers, findDelegation, GetLAPSPassword, and anything else routed through
+`LdapAuth.ConnectAndBind` — changed from an LDAP **simple bind** to a **GSS-SPNEGO NTLMSSP
+sign-and-seal bind**.
+
+- **Before (the tell):** DotNetPacket sent a `bindRequest` with `authentication = simple [0]` carrying
+  the account password in cleartext on plaintext 389, then every `searchRequest` and
+  `searchResEntry` (DNs, `sAMAccountName`, `userAccountControl`, SPNs, security descriptors…) in
+  cleartext BER. No real Windows LDAP client does this, and impacket's `LDAPConnection` defaults to
+  `signing=True` (NTLM sign+seal), so a cleartext simple bind was a divergence from **both** Windows
+  and impacket, and a signing-required DC rejects it with `strongerAuthRequired` (result 8).
+- **After:** a three-leg SASL `GSS-SPNEGO` bind — NTLM Type 1 (flags
+  `KEY_EXCH|SIGN|ALWAYS_SIGN|SEAL|TARGET_INFO|NTLM|EXTENDED_SESSIONSECURITY|UNICODE|REQUEST_TARGET|128|56|VERSION`
+  = `0xE2888235`, the same flag word impacket's LDAP Type 1 sends) → the DC's Type 2 → Type 3 (NTLMv2 +
+  MIC + random exported key RC4-wrapped under the session base key) with a **sealed** SPNEGO
+  `mechListMIC`. All subsequent PDUs are signed-and-sealed: on the wire each is a 4-byte big-endian
+  length, a 16-byte NTLM signature, then the RC4-sealed LDAPMessage. `NtlmLdapSealer` ports impacket's
+  `spnego.SPNEGOCipher`: the mechListMIC is signed at sequence 0, the sealing handles are then reset,
+  and the first wrapped PDU rides a fresh keystream at sequence 1.
+- **Divergence from impacket (carried in the Type 3 blob, same as the SMB path):** impacket's LDAP
+  Type 3 sends an **empty Workstation** (`type1.getWorkstation()` is `''`) and **no**
+  MsvAvChannelBindings pair on a non-TLS bind (`channel_binding_value=b''`). DotNetPacket sends a
+  NetBIOS-shaped Workstation name and the documented **all-zero 16-byte MsvAvChannelBindings** pair a
+  real Windows SSPI always emits off-TLS, plus the `ldap/<dns-name>` MsvAvTargetName. So the sealed
+  bind is simultaneously (a) a realism fix — the password and queries no longer cross the wire in
+  cleartext, matching Windows and impacket's default — and (b) still distinguishable from the Python
+  tool on the Type 3 fields.
+- **Flags:** `-ldap-simple-bind` forces the old cleartext simple bind (an escape hatch, and the way to
+  produce a side-by-side cleartext-vs-sealed byte comparison); `-ldaps` keeps a TLS simple bind (the
+  channel already seals the password, as impacket does with `signing=False` under TLS); `-k` keeps the
+  Kerberos GSS bind.
+- **Validation:** live against the Samba DC (LAB.LOCAL) — `get-adusers all` returns the 3 accounts,
+  `get-adcomputers` the DC machine account, `find-delegation` the unconstrained-delegation computer, all
+  through the sealed bind; a raw scan of the exchange finds **zero** cleartext `sAMAccountName` / account
+  names on the wire (the search is sealed), whereas `-ldap-simple-bind` returns the same results over a
+  cleartext bind. (Loopback packet capture is unavailable in the current lab container, so sealing was
+  confirmed functionally — the DC accepts the sealed mechListMIC and the sealed/unsealed search
+  round-trips to the exact expected results — plus the absence of cleartext markers; a Wireshark
+  `sasl buffer` dissection remains the third-column work.) Three `NtlmLdapSealer` unit tests pin the
+  wrap layout, the sealed checksum, the mechListMIC reset-and-advance, and keystream-synced unwrap.
+
 ## Signature-divergence audit (2026-11-15)
 
 A full sweep of `src/` for places where DotNetPacket could accidentally carry an
