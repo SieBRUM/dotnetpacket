@@ -146,7 +146,7 @@ src/
     EtypeInfo2.cs                  #   PA-ETYPE-INFO2 parse (KDC's etypes + AES salt + s2kparams) from the PREAUTH_REQUIRED error
     KerberosApRep.cs               #   AP-REP parse + EncAPRepPart decrypt (usage 12) -> acceptor subkey (the SMB session key under mutual auth; [MS-KILE] 3.1.1.2); ProcessDceApRep builds the DCERPC ALTER_CONTEXT third leg
     KerberosGssContext.cs          #   GSS per-message Wrap/Unwrap for the sealed Kerberos LDAP bind: RFC 4121 CFX (AES) + RFC 1964 RC4-HMAC (byte-exact vs impacket GSS_Wrap_LDAP)
-    AsReq.cs                       #   AS-REQ builder (no-preauth for GetNPUsers; PA-ENC-TIMESTAMP for getTGT) — password path advertises the full Windows etype list [18,17,23,24] (impacket sends one; see WIRE_DIFF)
+    AsReq.cs                       #   AS-REQ builder (no-preauth for GetNPUsers; PA-ENC-TIMESTAMP for getTGT) — password path advertises the full Windows etype list [18,17,23,24] (impacket sends one) + kdc-options 0x40810010 (forwardable/renewable/canonicalize/renewable-ok, the Windows logon set; impacket uses 0x50800000 proxiable; see WIRE_DIFF)
     TgsReq.cs                      #   TGS-REQ builder (AP-REQ + authenticator + req-body checksum; Kerberoast)
     KerberosResponse.cs            #   AS-REP / KRB-ERROR parser (enc-part + ticket)
     TgsRep.cs                      #   TGS-REP parser -> service-ticket enc-part (the roast material)

@@ -97,10 +97,12 @@ public static class Krb5Constants
     public const int KdcErrClientRevoked = 18;
 
     /// <summary>
-    /// KDC-Options bit string used by impacket's GetNPUsers: forwardable (bit 1), proxiable
-    /// (bit 3), renewable (bit 8) — a 32-bit flags field, MSB first. 0x50800000.
+    /// KDC-Options for the AS-REQ, matching a modern Windows logon: forwardable (1) + renewable (8) +
+    /// canonicalize (15) + renewable-ok (27) = 0x40810010 (the same value our TGS-REQ already uses).
+    /// impacket's getKerberosTGT sends forwardable + renewable + proxiable (0x50800000) instead — no
+    /// canonicalize, no renewable-ok — so the AS-REQ option bits are an impacket tell (docs/WIRE_DIFF.md).
     /// </summary>
-    public static readonly byte[] KdcOptionsForwardableRenewableProxiable = { 0x50, 0x80, 0x00, 0x00 };
+    public static readonly byte[] KdcOptionsAsReq = { 0x40, 0x81, 0x00, 0x10 };
 
     public static string DescribeError(int code) => code switch
     {

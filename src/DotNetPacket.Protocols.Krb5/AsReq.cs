@@ -76,7 +76,7 @@ public static class AsReq
             using (w.PushSequence(Ctx(4)))                                              // req-body [4]
             using (w.PushSequence())
             {
-                using (w.PushSequence(Ctx(0))) w.WriteBitString(Krb5Constants.KdcOptionsForwardableRenewableProxiable); // kdc-options [0]
+                using (w.PushSequence(Ctx(0))) w.WriteBitString(Krb5Constants.KdcOptionsAsReq); // kdc-options [0] (Windows set)
                 using (w.PushSequence(Ctx(1))) WritePrincipalName(w, new[] { user });    // cname [1]
                 using (w.PushSequence(Ctx(2))) w.WriteEncodedValue(Der.GeneralString(realm)); // realm [2]
                 using (w.PushSequence(Ctx(3))) WritePrincipalName(w, new[] { "krbtgt", realm }); // sname [3]

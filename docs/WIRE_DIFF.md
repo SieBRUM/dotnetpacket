@@ -295,7 +295,7 @@ to what impacket sends:
 
 | Field | DotNetPacket AS-REQ | Note |
 | --- | --- | --- |
-| kdc-options | `50800000` (forwardable + proxiable + renewable) | byte-identical to impacket's GetNPUsers |
+| kdc-options | `40810010` (forwardable + renewable + canonicalize + renewable-ok) | the Windows logon set — **diverges** from impacket's `50800000` (see the dated kdc-options note below) |
 | pa-data | single `PA-PAC-REQUEST` (include-pac TRUE) | same |
 | etype | `[23]` (RC4-HMAC) first, AES256/128 on `KDC_ERR_ETYPE_NOSUPP` | same two-step as impacket |
 | cname / sname / realm | `roastme` / `krbtgt/LAB.LOCAL` / `LAB.LOCAL`, NT-PRINCIPAL | same |
@@ -395,6 +395,33 @@ pre-auth AS-REQ etype list as `eTYPE-AES256/AES128/ARCFOUR-HMAC/ARCFOUR-HMAC-56`
 AES-256, and `kerb-tgt` / `dcsync-k` complete end-to-end. A real Windows client additionally lists
 negative Microsoft etypes (e.g. `-135`); we keep to the standard RFC etypes to avoid lab edge-cases —
 the standing divergence from impacket (one etype vs many) is the detection point.
+
+### AS-REQ kdc-options — proxiable tool tell vs Windows logon — 2026-12-17
+
+A second fingerprint in the same AS-REQ req-body: the **kdc-options** bit flags. impacket's
+`getKerberosTGT` sets `forwardable | proxiable | renewable` → **`0x50800000`**. A real Windows
+logon (and Microsoft's own KDC clients) instead request
+`forwardable | renewable | canonicalize | renewable-ok` → **`0x40810010`**: it does **not** set
+`proxiable`, and it **does** set `canonicalize` (name canonicalization) and `renewable-ok`. Our
+AS-REQ builder (`AsReq.cs`, both the no-preauth `Build` and the PA-ENC-TIMESTAMP `BuildPreauth`) used
+to emit impacket's `0x50800000`; it now emits the Windows `0x40810010`, matching the value our own
+TGS-REQ already used (see GetUserSPNs above, kdc-options `40810010`) — so the whole Kerberos path is
+now internally consistent and Windows-shaped.
+
+| kdc-options | DotNetPacket AS-REQ | stock impacket AS-REQ | Windows logon |
+| --- | --- | --- | --- |
+| value | **`0x40810010`** | `0x50800000` | `0x40810010` |
+| proxiable (bit 3) | **off** | on | off |
+| canonicalize (bit 15) | **on** | off | on |
+| renewable-ok (bit 27) | **on** | off | on |
+
+The `proxiable`-without-`canonicalize` combination is the impacket tell; setting neither-proxiable
+nor the two Windows bits is what a Python tool does and a logging DC can key on. Verified live against
+the Samba KDC (`kdcopt.pcap`): Wireshark decodes the pre-auth AS-REQ kdc-options as `40810010`
+(forwardable / renewable / canonicalize / renewable-ok, proxiable **False**), the KDC still returns a
+TGT, and `kerb-tgt` → AES-256 TGT plus `dcsync-k` (getTGT → TGS host/vm → sealed DRSUAPI replication)
+both complete end-to-end. Standard, RFC-legal bits only (no Microsoft-proprietary options), so nothing
+new breaks in the lab — the divergence from impacket is the detection point.
 
 ### Sealed Kerberos LDAP (`-k` for the LDAP tools) — 2026-11-16
 

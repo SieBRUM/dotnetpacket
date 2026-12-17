@@ -577,8 +577,9 @@ Porting impacket's `examples/` top to bottom (as listed on GitHub):
       AS-REP enc-part as a crackable `$krb5asrep$` hash; otherwise LDAP-search for accounts with
       `UF_DONT_REQUIRE_PREAUTH` (extensible-match filter) and roast each. New
       `DotNetPacket.Protocols.Krb5` area (AS exchange only). **Validated against the live lab KDC:**
-      the AS-REQ is accepted and Wireshark decodes it exactly (krb-as-req, kdc-options 50800000,
-      RC4, cname/sname/realm, PA-PAC-REQUEST); the KRB-ERROR is parsed (error 25); LDAP discovery
+      the AS-REQ is accepted and Wireshark decodes it exactly (krb-as-req, kdc-options 40810010
+      — Windows logon set, see 2026-12-17 note; RC4, cname/sname/realm, PA-PAC-REQUEST); the
+      KRB-ERROR is parsed (error 25); LDAP discovery
       found the roastable account. **Lab limitation:** this Samba 4.19 KDC does **not** honour
       `UF_DONT_REQUIRE_PREAUTH` — it returns `KDC_ERR_PREAUTH_REQUIRED` even for a flagged account,
       **and stock impacket gets the identical result** — so a real pre-auth-less AS-REP cannot be
@@ -1736,3 +1737,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   after Type 3 is built, so this does not affect signing. Validated live: `smb2-login` reaches
   STATUS_SUCCESS / AUTHENTICATED and Wireshark shows `ntlmssp.auth.hostname` as the uppercase NetBIOS
   name. 350 tests pass.
+- **2026-12-17 — AS-REQ kdc-options use the Windows logon set (`0x40810010`), not impacket's
+  `0x50800000`.** The AS-REQ builder (`AsReq.cs`, both the no-pre-auth `Build` and the
+  PA-ENC-TIMESTAMP `BuildPreauth`) now requests `forwardable | renewable | canonicalize | renewable-ok`
+  (`Krb5Constants.KdcOptionsAsReq` = `0x40810010`) instead of impacket's
+  `forwardable | proxiable | renewable` (`0x50800000`). A real Windows logon does not set `proxiable`
+  and does set `canonicalize` + `renewable-ok`; the `proxiable`-without-`canonicalize` combination is
+  the impacket tell. This also makes the AS-REQ consistent with the value our own TGS-REQ already
+  emitted (`0x40810010`, see GetUserSPNs). All bits are standard RFC 4120 KDCOptions (no
+  Microsoft-proprietary flags), so the KDC still issues the TGT. Validated live against Samba
+  (`kdcopt.pcap`): Wireshark decodes the pre-auth AS-REQ kdc-options as `40810010` (forwardable /
+  renewable / canonicalize / renewable-ok, proxiable **False**); `kerb-tgt` returns an AES-256 TGT and
+  `dcsync-k` replicates the krbtgt secret end-to-end. The two Kerberos known-bytes vectors
+  (`PreauthAsReq`, `AsReqFixed`) were regenerated for the new bitstring; 350 tests pass. See
+  docs/WIRE_DIFF.md (2026-12-17, kdc-options note).
