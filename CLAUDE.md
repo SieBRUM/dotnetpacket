@@ -85,7 +85,7 @@ src/
     Smb2/Smb2TreeConnect.cs        #   SMB2 TREE_CONNECT request/response
     Smb2/Smb2Create.cs             #   SMB2 CREATE request/response (open a file) + create contexts (RqLs lease + MxAc/QFid, DH2Q opt-in; realistic, impacket sends none)
     Smb2/Smb2ReadClose.cs          #   SMB2 READ + CLOSE request/response
-    Smb2/Smb2QueryDirectory.cs     #   SMB2 QUERY_DIRECTORY (dir listing)
+    Smb2/Smb2QueryDirectory.cs     #   SMB2 QUERY_DIRECTORY (dir listing) — defaults to FileIdBothDirectoryInformation (0x25) like Windows (impacket never uses 0x25); class-aware parser (0x01/0x03/0x25)
     Smb2/Smb2QueryInfo.cs          #   SMB2 QUERY_INFO (file / filesystem metadata)
     Smb2/Smb2Write.cs              #   SMB2 WRITE request/response
     Smb2/Smb2SetInfo.cs            #   SMB2 SET_INFO + FILE_BASIC_INFORMATION (attrib)

@@ -1714,3 +1714,14 @@ captures here (what differs, why, and whether it is detection-relevant).
   and `dcsync-k` complete end-to-end. A structural unit test decodes the AS-REQ and asserts the etype
   list order `[18,17,23,24]` while the PA-ENC-TIMESTAMP stays a single etype (18); the existing
   single-etype known-bytes test is unchanged (the null default still sends one etype). 343 tests pass.
+- **2026-12-17 — SMB2 directory enumeration uses the Windows info class (FileIdBothDirectoryInformation
+  0x25).** `smb2-ls` / `Smb2Client.ListDirectory` now default to `FileIdBothDirectoryInformation` (0x25),
+  the class a real Windows client enumerates with (it carries the 8.3 short name and the 8-byte on-disk
+  FileId). impacket never uses 0x25 — its smb3structs define only 0x01/0x03/0x0C and `queryDirectory`
+  defaults to 0x0C — so the richer class is a divergence from the Python tool as well as a match to
+  Windows. `Smb2QueryDirectoryResponse.Parse` is now class-aware: 0x01/0x03/0x25 share the
+  time/size/attribute header and differ only in the fixed fields between FileNameLength and FileName
+  (EaSize/ShortName for 0x03; + Reserved2/FileId for 0x25), and the FileId is surfaced on the entry.
+  Validated live against Samba: `smb2-ls sysvol` lists the tree and Wireshark shows the Find request at
+  `Info Level: SMB2_FIND_ID_BOTH_DIRECTORY_INFO (37)`. Unit tests cover the 0x25 parse and the new
+  default; the 0x01 parse test is unchanged (Parse defaults to 0x01 for back-compat). 344 tests pass.

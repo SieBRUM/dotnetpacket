@@ -112,6 +112,27 @@ large-MTU connection). The model now converges with both impacket and Windows. C
 `smb2-cat` read dissects as READ CreditCharge 16 then 15 with the per-PDU CreditRequest ramping
 (`smb2.credit.charge` / `smb2.credits.requested`).
 
+### SMB2 QUERY_DIRECTORY information class (`smb2-ls`) — 2026-12-17
+
+A real Windows client (Explorer, `dir`, the CopyFile engine) enumerates a directory with
+**FileIdBothDirectoryInformation (0x25)** — it wants the 8.3 short name and the 8-byte on-disk FileId
+alongside each entry. impacket does **not** use 0x25 at all: its `smb3structs` define only
+`FILE_DIRECTORY_INFORMATION` (0x01), `FILE_BOTH_DIRECTORY_INFORMATION` (0x03) and
+`FILE_NAMES_INFORMATION` (0x0C), and its `queryDirectory` defaults to 0x0C (names only).
+
+| QUERY_DIRECTORY `FileInformationClass` | DotNetPacket (.NET) | stock impacket | Note |
+| --- | --- | --- | --- |
+| class requested | **FileIdBothDirectoryInformation (0x25)** | 0x01 / 0x03 / 0x0C (never 0x25) | 0x25 is the Windows default; impacket cannot emit it |
+| per-entry extras parsed | ShortName (8.3) + FileId | n/a | we parse the richer layout and surface the FileId |
+
+DotNetPacket previously defaulted to `FILE_DIRECTORY_INFORMATION` (0x01) — valid, but it matched one of
+impacket's minimal classes rather than a real client. Now the default is 0x25 and the response parser is
+class-aware (0x01/0x03/0x25 share the time/size/attribute header and differ only in the fixed fields
+between `FileNameLength` and `FileName`). Verified live against Samba: `smb2-ls` lists the share and
+Wireshark dissects the request as `Info Level: SMB2_FIND_ID_BOTH_DIRECTORY_INFO (37)`. Detection signal:
+the directory-enumeration info class is a clean request-side discriminator — Windows/DotNetPacket send
+0x25, impacket sends 0x0C/0x01/0x03.
+
 ### NTLMSSP (inside SESSION_SETUP)
 
 | Field | DotNetPacket (.NET) | stock impacket | Note |

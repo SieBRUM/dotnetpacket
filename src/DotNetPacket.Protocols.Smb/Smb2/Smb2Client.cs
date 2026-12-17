@@ -628,7 +628,7 @@ public sealed class Smb2Client : IDisposable
                     throw new IOException($"QUERY_DIRECTORY failed: {NtStatus.Describe(header.Status)}");
                 }
 
-                all.AddRange(Smb2QueryDirectoryResponse.Parse(response));
+                all.AddRange(Smb2QueryDirectoryResponse.Parse(response, body.FileInformationClass));
             }
 
             return all;

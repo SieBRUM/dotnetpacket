@@ -14,7 +14,8 @@ public class QueryDirectoryTests
         byte[] body = request.Pack();
 
         Assert.Equal((ushort)33, BitConverter.ToUInt16(body, 0));                 // StructureSize
-        Assert.Equal((byte)Smb2FileInfoClass.FileDirectoryInformation, body[2]);
+        // Default is the Windows class (FileIdBothDirectoryInformation, 0x25), not the minimal 0x01.
+        Assert.Equal((byte)Smb2FileInfoClass.FileIdBothDirectoryInformation, body[2]);
         Assert.Equal((ushort)(64 + 32), BitConverter.ToUInt16(body, 24));         // FileNameOffset
         Assert.Equal((ushort)2, BitConverter.ToUInt16(body, 26));                 // FileNameLength ("*" = 2 bytes)
     }
@@ -67,5 +68,54 @@ public class QueryDirectoryTests
         Assert.Equal("readme.txt", entries[1].Name);
         Assert.Equal(59ul, entries[1].EndOfFile);
         Assert.False(entries[1].IsDirectory);
+    }
+
+    [Fact]
+    public void Response_ParsesFileIdBothDirectoryInformation()
+    {
+        // One FILE_ID_BOTH_DIRECTORY_INFORMATION entry (MS-FSCC 2.4.17): the Windows default class, with
+        // EaSize + ShortName + FileId between FileNameLength and FileName. The parser must skip those and
+        // still recover the name/size/attributes, plus surface the FileId.
+        var writer = new ByteWriter(ByteOrder.Little);
+        writer.WriteBytes(new byte[Smb2Header.Size]);  // header placeholder
+        writer.WriteUInt16(9);                          // StructureSize
+        writer.WriteUInt16((ushort)(Smb2Header.Size + 8)); // OutputBufferOffset = 72
+        int lengthPos = writer.Length;
+        writer.WriteUInt32(0);                          // OutputBufferLength (patched below)
+
+        int bufferStart = writer.Length;
+        byte[] nameBytes = Encoding.Unicode.GetBytes("secret.docx");
+        const ulong fileId = 0x0011223344556677ul;
+        writer.WriteUInt32(0);                          // NextEntryOffset (last/only)
+        writer.WriteUInt32(0);                          // FileIndex
+        writer.WriteUInt64(0);                          // CreationTime
+        writer.WriteUInt64(0);                          // LastAccessTime
+        writer.WriteUInt64(0);                          // LastWriteTime
+        writer.WriteUInt64(0);                          // ChangeTime
+        writer.WriteUInt64(4096);                       // EndOfFile
+        writer.WriteUInt64(4096);                       // AllocationSize
+        writer.WriteUInt32((uint)Smb2FileAttributes.Archive);
+        writer.WriteUInt32((uint)nameBytes.Length);     // FileNameLength
+        writer.WriteUInt32(0);                          // EaSize
+        writer.WriteByte(0);                            // ShortNameLength
+        writer.WriteByte(0);                            // Reserved1
+        writer.WriteBytes(new byte[24]);                // ShortName (fixed 24)
+        writer.WriteUInt16(0);                          // Reserved2
+        writer.WriteUInt64(fileId);                     // FileId
+        writer.WriteBytes(nameBytes);                   // FileName
+
+        byte[] message = writer.ToArray();
+        uint outLen = (uint)(message.Length - bufferStart);
+        message[lengthPos] = (byte)outLen;
+        message[lengthPos + 1] = (byte)(outLen >> 8);
+
+        IReadOnlyList<Smb2DirectoryEntry> entries = Smb2QueryDirectoryResponse.Parse(
+            message, Smb2FileInfoClass.FileIdBothDirectoryInformation);
+
+        Assert.Single(entries);
+        Assert.Equal("secret.docx", entries[0].Name);
+        Assert.Equal(4096ul, entries[0].EndOfFile);
+        Assert.False(entries[0].IsDirectory);
+        Assert.Equal(fileId, entries[0].FileId);
     }
 }
