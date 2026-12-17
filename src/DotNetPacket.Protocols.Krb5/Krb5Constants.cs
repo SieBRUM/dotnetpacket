@@ -35,6 +35,11 @@ public static class Krb5Constants
     // Encryption types (RFC 3961 / 4120).
     public const int Rc4Hmac = 23;
 
+    /// <summary>RC4-HMAC-EXP (exportable, 40-bit) — etype 24. A real Windows client still advertises
+    /// it in its AS-REQ etype list even though it is never selected; included only so our advertised
+    /// list matches a modern Windows logon rather than a single-etype tool request.</summary>
+    public const int Rc4HmacExp = 24;
+
     /// <summary>RC4-HMAC keyed checksum type (KERB_CHECKSUM_HMAC_MD5, -138).</summary>
     public const int Rc4HmacChecksumType = -138;
     public const int Aes128CtsHmacSha1 = 17;
@@ -70,6 +75,19 @@ public static class Krb5Constants
     /// picks one and (for AES) returns the matching salt in PA-ETYPE-INFO2.
     /// </summary>
     public static readonly int[] DefaultEtypes = { Aes256CtsHmacSha1, Aes128CtsHmacSha1, Rc4Hmac };
+
+    /// <summary>
+    /// The etype list a modern Windows client advertises in the req-body of a password AS-REQ, in
+    /// preference order: AES-256, AES-128, RC4-HMAC, RC4-HMAC-EXP. We send this (not a single etype)
+    /// on the password getTGT path so the AS-REQ looks like a real logon; impacket advertises only the
+    /// one cipher it is using, which is a tool tell (see docs/WIRE_DIFF.md). We still PRE-AUTH with the
+    /// single strongest etype the KDC offered in PA-ETYPE-INFO2, so the KDC selects that same etype for
+    /// the reply (nothing stronger exists for the account) and the enc-part stays decryptable. A real
+    /// Windows client additionally advertises Microsoft-specific negative etypes (e.g. -135); we keep to
+    /// the standard RFC etypes to avoid lab edge-cases. Overpass-the-hash (-hashes / -aesKey) keeps the
+    /// single etype it holds a key for, since it could not decrypt a reply in a stronger etype.
+    /// </summary>
+    public static readonly int[] WindowsPreauthEtypes = { Aes256CtsHmacSha1, Aes128CtsHmacSha1, Rc4Hmac, Rc4HmacExp };
 
     // A handful of KDC error codes we care about for AS-REP roasting.
     public const int KdcErrPreauthFailed = 24;

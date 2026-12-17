@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Text;
 using DotNetPacket.Protocols.Krb5;
 using DotNetPacket.Protocols.Ntlm;
@@ -64,6 +65,85 @@ public class Krb5Tests
             usec: 123456, confounder: confounder);
 
         Assert.Equal(PreauthAsReq, Convert.ToHexString(req).ToLowerInvariant());
+    }
+
+    [Fact]
+    public void BuildPreauth_AdvertisesWindowsEtypeList_ButPreauthsWithOneEtype()
+    {
+        // Password path: advertise the full Windows etype list, pre-auth with AES-256 (18) alone.
+        byte[] key = new byte[32]; // AES-256 key material (value irrelevant; we only inspect structure)
+        byte[] confounder = new byte[16];
+        byte[] req = AsReq.BuildPreauth(
+            "lab.local", "Administrator", key, 0x11223344u,
+            till: new DateTimeOffset(2026, 11, 7, 9, 0, 0, TimeSpan.Zero),
+            now: new DateTimeOffset(2026, 11, 6, 9, 0, 0, TimeSpan.Zero),
+            usec: 123456, confounder: confounder,
+            etype: Krb5Constants.Aes256CtsHmacSha1,
+            advertisedEtypes: Krb5Constants.WindowsPreauthEtypes);
+
+        (int[] advertised, int paEncTsEtype) = DecodeAsReqEtypes(req);
+
+        // req-body etype [8]: the full Windows list in order (AES256, AES128, RC4, RC4-EXP) — not one etype.
+        Assert.Equal(new[] { 18, 17, 23, 24 }, advertised);
+        // PA-ENC-TIMESTAMP EncryptedData etype [0]: the single etype we actually encrypted with.
+        Assert.Equal(Krb5Constants.Aes256CtsHmacSha1, paEncTsEtype);
+    }
+
+    // Decodes an AS-REQ far enough to read the req-body etype [8] list and the PA-ENC-TIMESTAMP
+    // (pa-type 2) EncryptedData etype [0]. Context tags are EXPLICIT (Kerberos).
+    private static (int[] Advertised, int PaEncTsEtype) DecodeAsReqEtypes(byte[] req)
+    {
+        static Asn1Tag Ctx(int n) => new(TagClass.ContextSpecific, n, isConstructed: true);
+        AsnReader kdcReq = new AsnReader(req, AsnEncodingRules.DER)
+            .ReadSequence(new Asn1Tag(TagClass.Application, Krb5Constants.AsReq))
+            .ReadSequence();
+
+        int paEncTsEtype = -1;
+        int[] advertised = Array.Empty<int>();
+        while (kdcReq.HasData)
+        {
+            Asn1Tag tag = kdcReq.PeekTag();
+            if (tag.HasSameClassAndValue(Ctx(3)))            // padata [3]
+            {
+                AsnReader padata = kdcReq.ReadSequence(Ctx(3)).ReadSequence();
+                while (padata.HasData)
+                {
+                    AsnReader entry = padata.ReadSequence();
+                    int paType = (int)entry.ReadSequence(Ctx(1)).ReadInteger();
+                    byte[] val = entry.ReadSequence(Ctx(2)).ReadOctetString();
+                    if (paType == 2) // PA-ENC-TIMESTAMP -> EncryptedData { etype [0] }
+                    {
+                        paEncTsEtype = (int)new AsnReader(val, AsnEncodingRules.DER)
+                            .ReadSequence().ReadSequence(Ctx(0)).ReadInteger();
+                    }
+                }
+            }
+            else if (tag.HasSameClassAndValue(Ctx(4)))       // req-body [4]
+            {
+                AsnReader body = kdcReq.ReadSequence(Ctx(4)).ReadSequence();
+                var etypes = new List<int>();
+                while (body.HasData)
+                {
+                    Asn1Tag bt = body.PeekTag();
+                    if (bt.HasSameClassAndValue(Ctx(8)))      // etype [8] SEQUENCE OF Int32
+                    {
+                        AsnReader es = body.ReadSequence(Ctx(8)).ReadSequence();
+                        while (es.HasData) etypes.Add((int)es.ReadInteger());
+                    }
+                    else
+                    {
+                        body.ReadEncodedValue();
+                    }
+                }
+                advertised = etypes.ToArray();
+            }
+            else
+            {
+                kdcReq.ReadEncodedValue();
+            }
+        }
+
+        return (advertised, paEncTsEtype);
     }
 
 

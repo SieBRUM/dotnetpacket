@@ -1700,3 +1700,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   secrets end-to-end ("Kerberos DRSUAPI bind accepted (DCE-style, sealed)"), and tshark shows every
   BIND (type 11) **and** the ALTER_CONTEXT (type 14) at `n_context_elem = 3`, ids `0,1,2`. This completes
   the DCERPC bind-realism follow-up noted under the plain-bind entry above.
+- **2026-12-17 — realistic multi-etype AS-REQ (password getTGT).** The pre-auth AS-REQ now advertises
+  the Windows etype list `[AES256(18), AES128(17), RC4-HMAC(23), RC4-HMAC-EXP(24)]` in its req-body on
+  the password path (`KerberosClient.GetTgt` → `Krb5Constants.WindowsPreauthEtypes`), instead of the
+  single etype it used to send. impacket's getTGT advertises one etype (`supportedCiphers` is a
+  one-tuple), so a single-etype AS-REQ was an impacket/tool tell; a real Windows logon sends the full
+  list (see docs/WIRE_DIFF.md, 2026-12-17). We still PRE-AUTH (PA-ENC-TIMESTAMP) with the single
+  strongest etype the KDC offered in PA-ETYPE-INFO2, which is the one the KDC selects for the reply
+  (nothing stronger exists for the account), so the enc-part stays decryptable. Overpass-the-hash
+  (`-hashes`/`-aesKey`, via `GetTgtWithKey`/`GetServiceTicketForSpn`) deliberately keeps the single
+  etype it holds a key for — advertising a stronger one would make the KDC reply undecryptably.
+  Validated live: Wireshark shows the 4-etype pre-auth AS-REQ, the KDC replies AES-256, `kerb-tgt`
+  and `dcsync-k` complete end-to-end. A structural unit test decodes the AS-REQ and asserts the etype
+  list order `[18,17,23,24]` while the PA-ENC-TIMESTAMP stays a single etype (18); the existing
+  single-etype known-bytes test is unchanged (the null default still sends one etype). 343 tests pass.

@@ -49,7 +49,10 @@ public static class KerberosClient
         realm = realm.ToUpperInvariant();
         (int etype, byte[] salt, int iterations) = ProbeEtypeInfo(kdcHost, realm, user, port);
         byte[] clientKey = Krb5Cipher.StringToKey(etype, password, salt, iterations);
-        return GetTgtWithKeyEtype(kdcHost, realm, user, clientKey, etype, port);
+        // Password path: advertise the full Windows etype list. We hold the password, so we could derive
+        // a key for any of them, but we pre-auth with (and the KDC replies in) the single strongest etype
+        // the account has — the one ProbeEtypeInfo chose — so the reply stays decryptable with clientKey.
+        return GetTgtWithKeyEtype(kdcHost, realm, user, clientKey, etype, port, Krb5Constants.WindowsPreauthEtypes);
     }
 
     /// <summary>
@@ -64,7 +67,12 @@ public static class KerberosClient
     /// <paramref name="clientKey"/> under <paramref name="etype"/>, and decrypts the AS-REP enc-part
     /// (key usage 3) to recover the TGT session key.
     /// </summary>
-    public static Tgt GetTgtWithKeyEtype(string kdcHost, string realm, string user, byte[] clientKey, int etype, int port = 88)
+    /// <param name="advertisedEtypes">
+    /// Optional etype list for the AS-REQ req-body. Null (overpass-the-hash) advertises only
+    /// <paramref name="etype"/>, the one etype the caller holds a key for. The password path passes
+    /// <see cref="Krb5Constants.WindowsPreauthEtypes"/> so the request looks like a real Windows logon.
+    /// </param>
+    public static Tgt GetTgtWithKeyEtype(string kdcHost, string realm, string user, byte[] clientKey, int etype, int port = 88, int[]? advertisedEtypes = null)
     {
         realm = realm.ToUpperInvariant();
 
@@ -73,7 +81,7 @@ public static class KerberosClient
         uint nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue);
         byte[] confounder = Krb5Cipher.NewConfounder(etype);
 
-        byte[] req = AsReq.BuildPreauth(realm, user, clientKey, nonce, till, now, now.Microsecond, confounder, etype);
+        byte[] req = AsReq.BuildPreauth(realm, user, clientKey, nonce, till, now, now.Microsecond, confounder, etype, advertisedEtypes: advertisedEtypes);
         KerberosResponse resp = KerberosResponse.Parse(KerberosTcpClient.SendReceive(kdcHost, req, port));
         if (!resp.IsAsRep)
         {

@@ -32,15 +32,24 @@ public static class AsReq
     /// key usage 1) plus PA-PAC-REQUEST. <paramref name="now"/>/<paramref name="usec"/> are the
     /// timestamp; <paramref name="confounder"/> is the RC4 confounder (fixed for deterministic tests).
     /// </summary>
+    /// <param name="advertisedEtypes">
+    /// The etype list to put in the req-body's <c>etype</c> field. When null (the overpass-the-hash
+    /// default) only <paramref name="etype"/> is advertised, because the caller holds a key for that
+    /// etype alone. On the password path the caller passes <see cref="Krb5Constants.WindowsPreauthEtypes"/>
+    /// so the AS-REQ advertises the full Windows etype list; the PA-ENC-TIMESTAMP is still encrypted with
+    /// the single <paramref name="etype"/>, which must be the strongest etype the account has (so the KDC
+    /// selects it for the reply and the enc-part stays decryptable).
+    /// </param>
     public static byte[] BuildPreauth(
         string realm, string user, byte[] clientKey, uint nonce, DateTimeOffset till,
-        DateTimeOffset now, int usec, byte[] confounder, int etype = Krb5Constants.Rc4Hmac, bool requestPac = true)
+        DateTimeOffset now, int usec, byte[] confounder, int etype = Krb5Constants.Rc4Hmac, bool requestPac = true,
+        int[]? advertisedEtypes = null)
     {
         byte[] tsEnc = EncodePaEncTsEnc(now, usec);
         byte[] encrypted = Krb5Cipher.Encrypt(etype, clientKey, 1, tsEnc, confounder); // key usage 1
         byte[] encData = EncodeEncryptedData(etype, encrypted);
 
-        return Encode(realm, user, nonce, till, new[] { etype }, w =>
+        return Encode(realm, user, nonce, till, advertisedEtypes ?? new[] { etype }, w =>
         {
             WritePaData(w, Krb5Constants.PaEncTimestamp, encData);     // PA-ENC-TIMESTAMP [0]
             WritePaData(w, Krb5Constants.PaPacRequest, EncodePacRequest(requestPac)); // PA-PAC-REQUEST [1]

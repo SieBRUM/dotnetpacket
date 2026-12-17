@@ -325,7 +325,7 @@ modern Windows/impacket client:
 | --- | --- | --- |
 | AS probe | AS-REQ etype `[18, 17, 23]`, no pre-auth | same list + order impacket offers (AES-256 first) |
 | KDC reply | `KDC_ERR_PREAUTH_REQUIRED` + PA-ETYPE-INFO2 (etype 18, salt `LAB.LOCALAdministrator`) | we read the salt from here, as impacket does |
-| AS-REQ #2 | PA-ENC-TIMESTAMP encrypted **aes256-cts-hmac-sha1-96**, etype `[18]` | key = RFC 3962 string-to-key(password, salt, 4096) |
+| AS-REQ #2 | PA-ENC-TIMESTAMP encrypted **aes256-cts-hmac-sha1-96**, etype `[18, 17, 23, 24]` | key = RFC 3962 string-to-key(password, salt, 4096); we pre-auth with 18 but advertise the full Windows list (see below) |
 | TGS-REQ | AP-REQ authenticator + req-body checksum both **AES** (enc usage 7, cksumtype 16 usage 6) | etype-driven by the TGT session key |
 | AP-REQ | SPNEGO(MS KRB5) `[APPLICATION 0]{krb5-OID, 0x0001, AP-REQ}`, authenticator usage 11, `mutual-required` | byte-structure unit-tested |
 | AP-REP | server returns `krb-ap-rep`; we decrypt EncAPRepPart (usage 12) → **acceptor subkey** | the SMB session key under AES |
@@ -348,6 +348,31 @@ krb5 reference (note: the widely-copied `be07…` n-fold value for `"012345678"`
 impacket both produce `a928a426e3e36b30`). So there is no client crypto fingerprint separating the
 runtimes on the AES path. Detection signal: ordinary Kerberos — AS/TGS/AP-REQ sequences and volume,
 not bytes.
+
+### AS-REQ etype list — single-etype tool tell vs Windows logon — 2026-12-17
+
+A real Windows logon advertises a **full ordered etype list** in the AS-REQ req-body — AES-256,
+AES-128, RC4-HMAC, RC4-HMAC-EXP (and Microsoft-specific negative etypes) — even though the KDC only
+selects one. impacket's `getKerberosTGT` advertises a **single** etype (its `supportedCiphers` is a
+one-tuple of the cipher it is using). Our pre-auth AS-REQ used to do the same (`etype [18]`), matching
+impacket — a single-etype AS-REQ is therefore an impacket/tool tell.
+
+| AS-REQ req-body `etype` | DotNetPacket (password) | stock impacket getTGT | Note |
+| --- | --- | --- | --- |
+| list length | **4** (`[18, 17, 23, 24]`) | **1** (e.g. `[18]`) | the discriminator — Windows sends many, impacket one |
+| order | AES-256, AES-128, RC4, RC4-EXP | the single cipher used | we match the Windows preference order |
+| PA-ENC-TIMESTAMP etype | `18` (the one we pre-auth with) | `18` | the encrypted timestamp is still a single etype in both |
+
+We advertise the list **only on the password path** (`KerberosClient.GetTgt`): there we hold the
+password and the KDC still selects the account's strongest etype — exactly the one we pre-authed and
+derived a key for (nothing stronger exists for the account, per PA-ETYPE-INFO2), so the enc-part stays
+decryptable. Overpass-the-hash (`-hashes` → RC4 only / `-aesKey` → one AES key) deliberately keeps the
+single etype it holds a key for: advertising a *stronger* etype there would make the KDC reply in an
+etype we cannot decrypt. Verified live against the Samba KDC (`asreq2.pcap`): Wireshark shows the
+pre-auth AS-REQ etype list as `eTYPE-AES256/AES128/ARCFOUR-HMAC/ARCFOUR-HMAC-56`, the KDC replies
+AES-256, and `kerb-tgt` / `dcsync-k` complete end-to-end. A real Windows client additionally lists
+negative Microsoft etypes (e.g. `-135`); we keep to the standard RFC etypes to avoid lab edge-cases —
+the standing divergence from impacket (one etype vs many) is the detection point.
 
 ### Sealed Kerberos LDAP (`-k` for the LDAP tools) — 2026-11-16
 
