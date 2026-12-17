@@ -501,6 +501,27 @@ TGT, and `kerb-tgt` → AES-256 TGT plus `dcsync-k` (getTGT → TGS host/vm → 
 both complete end-to-end. Standard, RFC-legal bits only (no Microsoft-proprietary options), so nothing
 new breaks in the lab — the divergence from impacket is the detection point.
 
+### AS-REQ sname name-type — NT-PRINCIPAL tool tell vs Windows NT-SRV-INST — 2026-12-17
+
+A third fingerprint in the AS-REQ req-body: the **sname** (the requested service, `krbtgt/REALM`)
+carries a `name-type`. impacket's `getKerberosTGT` builds that principal with
+`PrincipalNameType.NT_PRINCIPAL` (**1**); a real Windows client requests the TGT service with
+`NT-SRV-INST` (**2**, "service and instance", the correct type for a two-label SPN like
+`krbtgt/LAB.LOCAL`). DotNetPacket's `AsReq` (both the no-preauth `Build` and the PA-ENC-TIMESTAMP
+`BuildPreauth`) used to emit `NT-PRINCIPAL` for the sname like impacket; it now emits **`NT-SRV-INST`**,
+matching Windows and matching what our own **TGS-REQ** sname already used (so the Kerberos path is
+internally consistent). The **cname** stays `NT-PRINCIPAL` (1), as it should.
+
+| AS-REQ sname `krbtgt/REALM` | DotNetPacket | stock impacket | Windows |
+| --- | --- | --- | --- |
+| name-type | **NT-SRV-INST (2)** | NT-PRINCIPAL (1) | NT-SRV-INST (2) |
+
+The KDC ignores/normalizes the sname name-type (it resolves by name string), so this is a pure wire
+divergence with no behaviour change — a logging DC or Kerberos sensor that records the AS-REQ sname
+name-type sees `1` for impacket and `2` for Windows / DotNetPacket. Verified live against the Samba KDC:
+`kerb-tgt` still returns an AES-256 TGT and `get-npusers` (which fires the no-preauth AS-REQ after its
+LDAP enumeration) completes; the two AS-REQ known-bytes tests were updated (sname `...a003020102...`).
+
 ### Sealed Kerberos LDAP (`-k` for the LDAP tools) — 2026-11-16
 
 Extends `-k` to the LDAP half of the tool (GetADUsers, GetADComputers, findDelegation, …). Capture:

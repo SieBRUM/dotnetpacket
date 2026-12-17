@@ -1828,3 +1828,13 @@ captures here (what differs, why, and whether it is detection-relevant).
   over ncacn_np) and `rpc-samr-tcp` (sealed samr over ncacn_ip_tcp via ept_map) all complete the bind and
   return their data. No new test needed — the NtlmClient channel-bindings behaviour is already unit-tested;
   356 tests pass. See docs/WIRE_DIFF.md (2026-12-17, MsvAvChannelBindings note).
+- **2026-12-17 — Kerberos AS-REQ sname name-type → NT-SRV-INST (Windows), was NT-PRINCIPAL (impacket).**
+  The AS-REQ req-body sname (`krbtgt/REALM`) now carries name-type NT-SRV-INST (2) like a real Windows
+  client, instead of impacket's NT-PRINCIPAL (1). `AsReq.WritePrincipalName` took a name-type parameter
+  (default NT-PRINCIPAL for the cname); the sname passes NtSrvInst. Both the no-preauth `Build`
+  (GetNPUsers) and the PA-ENC-TIMESTAMP `BuildPreauth` (getTGT) paths are covered, and the value now
+  matches what our TGS-REQ sname already used. The KDC resolves the service by name string and
+  ignores/normalizes the name-type, so this is a pure wire divergence with no behaviour change.
+  Validated live against the Samba KDC: `kerb-tgt` returns an AES-256 TGT, `get-npusers` (credentialed)
+  completes its no-preauth AS-REQ path. Two AS-REQ known-bytes vectors updated; 356 tests pass. See
+  docs/WIRE_DIFF.md (2026-12-17, AS-REQ sname name-type note).

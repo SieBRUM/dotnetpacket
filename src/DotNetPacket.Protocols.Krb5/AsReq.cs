@@ -77,9 +77,13 @@ public static class AsReq
             using (w.PushSequence())
             {
                 using (w.PushSequence(Ctx(0))) w.WriteBitString(Krb5Constants.KdcOptionsAsReq); // kdc-options [0] (Windows set)
-                using (w.PushSequence(Ctx(1))) WritePrincipalName(w, new[] { user });    // cname [1]
+                using (w.PushSequence(Ctx(1))) WritePrincipalName(w, new[] { user });    // cname [1] (NT-PRINCIPAL)
                 using (w.PushSequence(Ctx(2))) w.WriteEncodedValue(Der.GeneralString(realm)); // realm [2]
-                using (w.PushSequence(Ctx(3))) WritePrincipalName(w, new[] { "krbtgt", realm }); // sname [3]
+                // sname [3] = krbtgt/REALM with name-type NT-SRV-INST (2), as a real Windows client sends
+                // the AS-REQ TGT service name. impacket uses NT-PRINCIPAL (1) here — a tool tell; the KDC
+                // accepts either, so this is a wire divergence from impacket toward Windows, not a behaviour
+                // change. (The TGS-REQ already uses NT-SRV-INST for its sname.)
+                using (w.PushSequence(Ctx(3))) WritePrincipalName(w, new[] { "krbtgt", realm }, Krb5Constants.NtSrvInst); // sname [3]
                 using (w.PushSequence(Ctx(5))) w.WriteGeneralizedTime(till, omitFractionalSeconds: true); // till [5]
                 using (w.PushSequence(Ctx(6))) w.WriteGeneralizedTime(till, omitFractionalSeconds: true); // rtime [6]
                 using (w.PushSequence(Ctx(7))) w.WriteInteger(nonce);                    // nonce [7]
@@ -108,11 +112,12 @@ public static class AsReq
     }
 
     // PrincipalName ::= SEQUENCE { name-type [0] Int32, name-string [1] SEQUENCE OF GeneralString }
-    private static void WritePrincipalName(AsnWriter w, string[] components)
+    // The cname defaults to NT-PRINCIPAL (1); the krbtgt sname passes NT-SRV-INST (2), like Windows.
+    private static void WritePrincipalName(AsnWriter w, string[] components, int nameType = Krb5Constants.NtPrincipal)
     {
         using (w.PushSequence())
         {
-            using (w.PushSequence(Ctx(0))) w.WriteInteger(Krb5Constants.NtPrincipal);
+            using (w.PushSequence(Ctx(0))) w.WriteInteger(nameType);
             using (w.PushSequence(Ctx(1)))
             using (w.PushSequence())
             {
