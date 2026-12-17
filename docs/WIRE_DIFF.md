@@ -168,8 +168,32 @@ the directory-enumeration info class is a clean request-side discriminator — W
 | Type 1 **Version block** | `10.0.19041` (NTLM rev 15) | **absent** | **Strong impacket tell.** A real Windows client always sends the OS version; impacket omits it entirely. |
 | Type 3 Version block | `10.0.19041` | absent | same |
 | Type 3 MIC | present | present | both send a MIC |
-| Type 3 target info `MsvAvTargetName` | `cifs/<server-dns-name>` | `cifs/<server-dns-name>` | **convergence (2026-11-29).** Both match Windows; DotNetPacket previously **omitted** this pair, which was its own tell — now closed. (`MsvAvChannelBindings` is sent by neither on plain SMB.) |
+| Type 3 target info `MsvAvTargetName` | `cifs/<server-dns-name>` | `cifs/<server-dns-name>` | **convergence (2026-11-29).** Both match Windows; DotNetPacket previously **omitted** this pair, which was its own tell — now closed. |
+| Type 3 target info `MsvAvChannelBindings` | all-zero 16-byte token (0x000A) | **not sent** on plain SMB | **impacket tell (2026-12-17).** A real Windows SMB client's NTLM SSPI always emits an all-zero MsvAvChannelBindings on a non-TLS channel ([MS-NLMP] 2.2.2.1); impacket sends the pair only when a caller passes an explicit binding (its EPA relay paths). See the dated note below. |
 | Type 3 Workstation | NetBIOS-shaped host name (uppercase, ≤15, e.g. `VM`) | empty by default | **2026-12-17.** impacket leaves the workstation empty; a real Windows client sends its uppercase NetBIOS computer name. DotNetPacket previously sent `Environment.MachineName` verbatim — a lowercase/long .NET-on-Linux host name was its own platform tell; now shaped to a NetBIOS-legal name (consistent with the stable SMB2 ClientGuid). |
+
+### NTLMv2 MsvAvChannelBindings — the all-zero token Windows always sends (`smb2-login`) — 2026-12-17
+
+Inside the Type 3 NTLMv2 response's target-info AV list, a real Windows SMB client's NTLM SSPI always
+appends an **MsvAvChannelBindings** pair (AV id `0x000A`, 16 bytes). On a non-TLS channel — plain
+SMB over TCP — the value is the documented **all-zero** token: [MS-NLMP] 2.2.2.1 defines an all-zero
+MD5 hash as the signal for "no channel bindings", and Windows fills exactly that in when the
+authentication is not TLS-bound (confirmed on Windows 10/11; the native client sends it on SMB and
+RPC alike). impacket's `computeResponseNTLMv2` only adds the pair when the caller passes a non-empty
+`channel_binding_value` (its EPA relay paths for LDAPS/HTTPS) — so on an ordinary SMB login impacket
+sends **no** MsvAvChannelBindings at all. Its absence is therefore an impacket/non-Windows tell.
+
+DotNetPacket now emits the all-zero 16-byte pair on the SMB/SPNEGO login path
+(`NtlmClient.IncludeChannelBindings`, turned on by `Smb2Client`); the DCERPC sign/seal, LDAP and relay
+paths are intentionally left on their established impacket-mirroring blobs until each is separately
+validated (a wrong non-zero binding would break an EPA-enforcing target, and the relay path must
+forward the victim's own bytes). The pair sits in the target info that feeds the NTProofStr, so the
+server recomputes over it transparently. Verified live against the Samba lab (`cbt445.pcap`):
+Wireshark shows `Channel Bindings (0x000a)`, length 16, value `00000000000000000000000000000000`,
+immediately followed by `Target Name: cifs/vm.lab.local`, and `smb2-login` still reaches Round 2
+`STATUS_SUCCESS` / AUTHENTICATED. **Detection takeaway:** "NTLMv2 SMB AUTHENTICATE with no
+MsvAvChannelBindings pair" keys on impacket (and most non-Windows tooling) while never firing on a
+real Windows client, which always includes it.
 
 ## Findings (lab: Samba AD DC, 2026-10-31)
 

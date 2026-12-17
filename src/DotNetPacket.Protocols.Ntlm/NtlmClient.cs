@@ -108,6 +108,25 @@ public sealed class NtlmClient
     public string TargetSpnService { get; set; } = "cifs";
 
     /// <summary>
+    /// Whether to add an MsvAvChannelBindings (0x000A) pair to the NTLMv2 response's target info.
+    /// A real Windows client's NTLM SSPI <b>always</b> emits this pair; on a non-TLS channel (plain
+    /// SMB/RPC) the value is the documented all-zero 16-byte token ([MS-NLMP] 2.2.2.1: an all-zero
+    /// hash signals the absence of channel bindings). impacket omits the pair entirely unless a
+    /// caller passes an explicit binding value (its EPA relay paths), so emitting the all-zero pair is
+    /// both a match to Windows and a divergence from the Python tool. The SMB/SPNEGO login path
+    /// (<c>Smb2Client</c>) turns it on; it is left off by default so the DCERPC sign/seal, LDAP and
+    /// relay paths keep their established (impacket-mirroring) blobs until each is validated. The
+    /// <see cref="ChannelBindingToken"/> can be overridden for a real TLS binding.
+    /// </summary>
+    public bool IncludeChannelBindings { get; set; }
+
+    /// <summary>
+    /// The 16-byte MsvAvChannelBindings value. All zeros (the default) is what Windows sends over a
+    /// non-TLS channel; a GSS channel-bindings MD5 hash would be supplied for a TLS-bound connection.
+    /// </summary>
+    public byte[] ChannelBindingToken { get; set; } = new byte[16];
+
+    /// <summary>
     /// Process-wide pass-the-hash override. When set to a 16-byte NT hash, every
     /// <see cref="CreateAuthenticate"/> derives NTOWFv2 from this hash instead of the supplied
     /// password (which is then ignored) — impacket's <c>-hashes LMHASH:NTHASH</c> behaviour. Set once
@@ -154,6 +173,14 @@ public sealed class NtlmClient
             byte[] existingFlags = targetInfo.Get(NtlmAvId.Flags) ?? new byte[4];
             uint avFlags = BitConverter.ToUInt32(existingFlags, 0) | 0x00000002;
             targetInfo.Set(NtlmAvId.Flags, BitConverter.GetBytes(avFlags));
+        }
+
+        // Add the all-zero MsvAvChannelBindings (0x000A) a real Windows client's NTLM SSPI always
+        // sends on a non-TLS channel ([MS-NLMP] 2.2.2.1); impacket sends none on plain SMB. 16 bytes.
+        if (IncludeChannelBindings)
+        {
+            byte[] cbt = ChannelBindingToken.Length == 16 ? ChannelBindingToken : new byte[16];
+            targetInfo.Set(NtlmAvId.ChannelBindings, cbt);
         }
 
         // Add the SPN target name a real client sends (MsvAvTargetName = "cifs/<server-dns-name>",

@@ -1763,3 +1763,16 @@ captures here (what differs, why, and whether it is detection-relevant).
   4` in that exact order, the DC selects AES-128-GCM, and `smb2-ls sysvol -smb3-seal` yields 12 SMB2
   TRANSFORM_HEADER messages plus the listing (encryption end-to-end intact). A unit test locks the
   four-cipher order. 351 tests pass. See docs/WIRE_DIFF.md (2026-12-17, cipher-list note).
+- **2026-12-17 — NTLMv2 AUTHENTICATE emits the all-zero MsvAvChannelBindings Windows always sends.**
+  On the SMB/SPNEGO login path (`Smb2Client` → `NtlmClient.IncludeChannelBindings`) the Type 3 NTLMv2
+  response now appends an MsvAvChannelBindings AV pair (id 0x000A, 16 bytes) with the documented
+  all-zero value a real Windows client's NTLM SSPI fills in on a non-TLS channel ([MS-NLMP] 2.2.2.1).
+  impacket's `computeResponseNTLMv2` adds the pair only when a caller passes a non-empty
+  `channel_binding_value` (its EPA relay paths), so on an ordinary SMB login impacket sends none — its
+  absence is the tell. The DCERPC/LDAP/relay paths are left off for now (a wrong non-zero binding would
+  break an EPA target, and the relay must forward the victim's own bytes). The pair feeds the NTProofStr,
+  so the server validates transparently. Validated live against Samba (`cbt445.pcap`): Wireshark shows
+  `Channel Bindings (0x000a)` length 16 = all zeros, then `Target Name: cifs/vm.lab.local`, and
+  `smb2-login` still reaches Round 2 STATUS_SUCCESS / AUTHENTICATED. A unit test asserts the pair is
+  absent by default and all-zero/16-byte when enabled. 352 tests pass. See docs/WIRE_DIFF.md
+  (2026-12-17, MsvAvChannelBindings note).

@@ -280,7 +280,9 @@ public sealed class Smb2Client : IDisposable
             return LoginKerberos(domain, user, password);
         }
 
-        var ntlm = new NtlmClient();
+        // IncludeChannelBindings: a real Windows SMB client's NTLM SSPI always emits an all-zero
+        // MsvAvChannelBindings on this non-TLS channel; impacket sends none (see docs/WIRE_DIFF.md).
+        var ntlm = new NtlmClient { IncludeChannelBindings = true };
 
         // Round 1: SPNEGO(NegTokenInit) wrapping the NTLM NEGOTIATE (Type 1).
         byte[] spnegoInit = Spnego.WrapInitialToken(ntlm.CreateNegotiate());

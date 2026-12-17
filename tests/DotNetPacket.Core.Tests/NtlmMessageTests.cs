@@ -85,6 +85,32 @@ public class NtlmClientMessageTests
         Assert.Equal("cifs/server.lab.test", System.Text.Encoding.Unicode.GetString(tn!));
     }
 
+    [Fact]
+    public void Authenticate_AddsAllZeroMsvAvChannelBindings_WhenEnabled()
+    {
+        // A real Windows SMB client emits an all-zero 16-byte MsvAvChannelBindings on a non-TLS
+        // channel; impacket omits it. Default off; the SMB login path turns it on.
+        byte[] challenge = BuildChallenge();
+
+        byte[] off = new NtlmClient().CreateAuthenticate(challenge, "WORKGROUP", "labuser", "Passw0rd!").Message;
+        Assert.Null(ParseNtlmv2AvPairs(off).Get(NtlmAvId.ChannelBindings));
+
+        byte[] on = new NtlmClient { IncludeChannelBindings = true }
+            .CreateAuthenticate(challenge, "WORKGROUP", "labuser", "Passw0rd!").Message;
+        byte[]? cb = ParseNtlmv2AvPairs(on).Get(NtlmAvId.ChannelBindings);
+        Assert.NotNull(cb);
+        Assert.Equal(new byte[16], cb!); // all zeros, 16 bytes
+    }
+
+    // Lifts the NTLMv2 target-info AV pairs out of a Type 3 message's NtChallengeResponse.
+    private static AvPairs ParseNtlmv2AvPairs(byte[] type3)
+    {
+        int ntLen = BitConverter.ToUInt16(type3, 20);
+        int ntOff = (int)BitConverter.ToUInt32(type3, 24);
+        byte[] ntResp = type3[ntOff..(ntOff + ntLen)];
+        return AvPairs.Parse(ntResp[(16 + 28)..]); // NTProofStr(16) + temp header(28) + AV pairs
+    }
+
     [Theory]
     [InlineData("ubuntu-dev.corp.local", "UBUNTU-DEV")]   // first label, uppercased
     [InlineData("WIN11-CLIENT", "WIN11-CLIENT")]           // already NetBIOS-shaped
