@@ -99,7 +99,12 @@ public sealed class DcerpcPipe
         _authLevel = level;
         _authContextId = BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4), 0);
 
-        var ntlm = new NtlmClient { KeyExchange = true, IncludeMic = false };
+        // IncludeChannelBindings: a real Windows RPC client's NTLM SSPI emits the all-zero
+        // MsvAvChannelBindings pair (16 zero bytes, [MS-NLMP] 2.2.2.1) on a non-TLS transport — both
+        // ncacn_np (over the SMB pipe) and ncacn_ip_tcp are non-TLS here. impacket sends no such pair on
+        // its DCERPC bind, so emitting it is a Windows match and a divergence from the Python tool. It
+        // feeds the NTProofStr and is echoed in the Type 3, so the server validates it transparently.
+        var ntlm = new NtlmClient { KeyExchange = true, IncludeMic = false, IncludeChannelBindings = true };
         byte[] type1 = ntlm.CreateNegotiate();
 
         uint bindCallId = _callId++;

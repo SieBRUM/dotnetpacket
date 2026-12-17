@@ -1769,8 +1769,9 @@ captures here (what differs, why, and whether it is detection-relevant).
   all-zero value a real Windows client's NTLM SSPI fills in on a non-TLS channel ([MS-NLMP] 2.2.2.1).
   impacket's `computeResponseNTLMv2` adds the pair only when a caller passes a non-empty
   `channel_binding_value` (its EPA relay paths), so on an ordinary SMB login impacket sends none — its
-  absence is the tell. The DCERPC/LDAP/relay paths are left off for now (a wrong non-zero binding would
-  break an EPA target, and the relay must forward the victim's own bytes). The pair feeds the NTProofStr,
+  absence is the tell. The LDAP and DCERPC sign/seal paths were since turned on too (both later the same
+  day — see the LDAP sealed-bind and DCERPC channel-bindings entries below); only the relay path is left
+  off (it must forward the victim's own bytes, not inject an all-zero pair). The pair feeds the NTProofStr,
   so the server validates transparently. Validated live against Samba (`cbt445.pcap`): Wireshark shows
   `Channel Bindings (0x000a)` length 16 = all zeros, then `Target Name: cifs/vm.lab.local`, and
   `smb2-login` still reaches Round 2 STATUS_SUCCESS / AUTHENTICATED. A unit test asserts the pair is
@@ -1816,3 +1817,14 @@ captures here (what differs, why, and whether it is detection-relevant).
   returns the same results via the cleartext path. Three `NtlmLdapSealer` unit tests (wrap layout + sealed
   checksum, mechListMIC reset-and-advance, keystream-synced unwrap); 356 tests pass. See docs/WIRE_DIFF.md
   (2026-12-17, LDAP sealed-bind note).
+- **2026-12-17 — All-zero MsvAvChannelBindings extended to the authenticated DCERPC sign/seal bind.**
+  Completes the channel-bindings realism work across all three NTLM transports (SMB and LDAP were done
+  earlier the same day): `DcerpcPipe.BindAuthenticated` now sets `IncludeChannelBindings = true`, so the
+  NTLMv2 Type 3 carries the documented all-zero 16-byte MsvAvChannelBindings pair a real Windows RPC
+  client's SSPI emits on a non-TLS transport ([MS-NLMP] 2.2.2.1), where impacket's DCERPC bind sends
+  none — a Windows match and a divergence from the Python tool. The pair feeds the NTProofStr and is
+  echoed in the Type 3, so the DC validates it transparently and the sign/seal session keys are
+  unaffected. Validated live against Samba: `rpc-shares-sealed` (PKT_PRIVACY seal and PKT_INTEGRITY sign
+  over ncacn_np) and `rpc-samr-tcp` (sealed samr over ncacn_ip_tcp via ept_map) all complete the bind and
+  return their data. No new test needed — the NtlmClient channel-bindings behaviour is already unit-tested;
+  356 tests pass. See docs/WIRE_DIFF.md (2026-12-17, MsvAvChannelBindings note).
