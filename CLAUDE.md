@@ -78,7 +78,7 @@ src/
     NetBiosSessionHeader.cs        #   NBSS header   (big-endian example)
     Smb2/Smb2Constants.cs          #   SMB2 commands, dialects, caps, context types
     Smb2/Smb2Header.cs             #   SMB2 64-byte header (declarative)
-    Smb2/Smb2NegotiateRequest.cs   #   SMB2 NEGOTIATE + 3.1.1 contexts (realistic)
+    Smb2/Smb2NegotiateRequest.cs   #   SMB2 NEGOTIATE + 3.1.1 contexts (realistic) — ENCRYPTION context offers the Windows four-cipher list AES-128-GCM/CCM + AES-256-GCM/CCM (impacket offers one AES-128-CCM; see WIRE_DIFF)
     Smb2/Smb2ClientIdentity.cs     #   stable per-machine ClientGuid (realistic; impacket randomizes) + -client-guid override
     Smb2/Smb2NegotiateResponse.cs  #   SMB2 NEGOTIATE response parser
     Smb2/Smb2SessionSetup.cs       #   SMB2 SESSION_SETUP request/response

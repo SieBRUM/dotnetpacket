@@ -1751,3 +1751,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   `dcsync-k` replicates the krbtgt secret end-to-end. The two Kerberos known-bytes vectors
   (`PreauthAsReq`, `AsReqFixed`) were regenerated for the new bitstring; 350 tests pass. See
   docs/WIRE_DIFF.md (2026-12-17, kdc-options note).
+- **2026-12-17 — SMB2 ENCRYPTION context offers the Windows four-cipher list (incl. AES-256).**
+  `Smb2NegotiateRequest.Ciphers` now advertises AES-128-GCM, AES-128-CCM, AES-256-GCM, AES-256-CCM
+  in Microsoft's documented built-in "Cipher suite order" (the Lanman Workstation GPO default; AES-256
+  added in Windows 11 / Server 2022), replacing the previous AES-128-GCM + AES-128-CCM pair. impacket
+  offers a single cipher (`CipherCount = 1`, `Ciphers = \x01\x00` = AES-128-CCM) and its transform only
+  does AES-CCM, so four ciphers — and AES-256 support at all — is a divergence from the Python tool as
+  well as a match to Windows. The SMB3 TRANSFORM path (`Smb2Transform`/`Smb2Crypto`) already keys off
+  the server-selected cipher via `Smb2Transform.KeyBits`, so no encrypt-path change was needed.
+  Validated live against Samba (`neg445.pcap`/`seal445.pcap`): Wireshark shows the client `CipherCount:
+  4` in that exact order, the DC selects AES-128-GCM, and `smb2-ls sysvol -smb3-seal` yields 12 SMB2
+  TRANSFORM_HEADER messages plus the listing (encryption end-to-end intact). A unit test locks the
+  four-cipher order. 351 tests pass. See docs/WIRE_DIFF.md (2026-12-17, cipher-list note).

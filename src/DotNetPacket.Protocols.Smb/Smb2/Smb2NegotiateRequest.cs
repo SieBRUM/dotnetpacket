@@ -49,7 +49,21 @@ public sealed class Smb2NegotiateRequest : NetStructure
 
     public byte[] PreauthSalt { get; set; } = RandomNumberGenerator.GetBytes(32);
 
-    public ushort[] Ciphers { get; set; } = { Smb2Cipher.Aes128Gcm, Smb2Cipher.Aes128Ccm };
+    /// <summary>
+    /// SMB2_ENCRYPTION_CAPABILITIES ciphers (MS-SMB2 2.2.3.1.2), in the built-in preference order
+    /// a modern Windows 11 / Server 2022 client advertises: AES-128-GCM, AES-128-CCM, AES-256-GCM,
+    /// AES-256-CCM (Microsoft's documented default "Cipher suite order"; AES-256 was added in
+    /// Windows 11 / Server 2022). impacket offers a <b>single</b> cipher — AES-128-CCM only
+    /// (<c>CipherCount = 1</c>, <c>Ciphers = \x01\x00</c>) — so the four-cipher list (and AES-256
+    /// support at all) is a divergence from the Python tool as well as a match to Windows.
+    /// </summary>
+    public ushort[] Ciphers { get; set; } =
+    {
+        Smb2Cipher.Aes128Gcm,
+        Smb2Cipher.Aes128Ccm,
+        Smb2Cipher.Aes256Gcm,
+        Smb2Cipher.Aes256Ccm,
+    };
 
     /// <summary>
     /// SMB2_COMPRESSION_CAPABILITIES algorithms (MS-SMB2 2.2.3.1.3). Defaults to the modern

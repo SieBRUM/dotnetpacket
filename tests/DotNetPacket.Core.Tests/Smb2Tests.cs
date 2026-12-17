@@ -148,6 +148,24 @@ public class Smb2NegotiateRequestTests
     }
 
     [Fact]
+    public void EncryptionContext_OffersWindowsFourCipherList()
+    {
+        var request = new Smb2NegotiateRequest();
+        byte[] body = request.Pack();
+        byte[] enc = WalkContexts(body)
+            .Single(c => c.Type == (ushort)Smb2NegotiateContextType.EncryptionCapabilities).Data;
+
+        // CipherCount(2) then the ids, in the Windows default "Cipher suite order":
+        // AES-128-GCM, AES-128-CCM, AES-256-GCM, AES-256-CCM. impacket offers only AES-128-CCM.
+        Assert.Equal((ushort)4, BitConverter.ToUInt16(enc, 0)); // CipherCount
+        Assert.Equal(Smb2Cipher.Aes128Gcm, BitConverter.ToUInt16(enc, 2));
+        Assert.Equal(Smb2Cipher.Aes128Ccm, BitConverter.ToUInt16(enc, 4));
+        Assert.Equal(Smb2Cipher.Aes256Gcm, BitConverter.ToUInt16(enc, 6));
+        Assert.Equal(Smb2Cipher.Aes256Ccm, BitConverter.ToUInt16(enc, 8));
+        Assert.Equal(2 + 4 * 2, enc.Length);
+    }
+
+    [Fact]
     public void SigningContext_OffersGmacThenCmac()
     {
         var request = new Smb2NegotiateRequest();

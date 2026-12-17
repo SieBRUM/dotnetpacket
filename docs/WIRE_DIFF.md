@@ -41,7 +41,7 @@ current lab does not have — see the caveat at the end).
 | --- | --- | --- | --- |
 | Capabilities | `0x0000006f` (DFS, LEASING, LARGE_MTU, MULTI_CHANNEL, DIRECTORY_LEASING, ENCRYPTION) | `0x00000040` (ENCRYPTION only) | **Strong impacket tell.** A real Win10/11 client advertises ~`0x6f`; impacket advertises only ENCRYPTION. |
 | **NegotiateContextCount** | **5** (Preauth, Encryption, Compression, Netname, Signing) | **2** (Preauth, Encryption) | **Strong impacket tell** (updated 2026-11-25). A modern Windows 10/11 client sends five contexts; impacket sends two and does not define the Signing context. See the dedicated section below. |
-| Encryption ciphers | AES-128-GCM **and** AES-128-CCM | AES-128-CCM **only** | Windows offers GCM+CCM; impacket offers CCM only. |
+| Encryption ciphers | AES-128-GCM, AES-128-CCM, **AES-256-GCM, AES-256-CCM** (4, Windows order) | AES-128-CCM **only** (1) | Windows offers all four (incl. AES-256); impacket offers one CCM cipher. See the dated cipher-list note below. |
 | Dialects | 2.0.2 … 3.1.1 | 2.0.2 … 3.1.1 | same |
 | Preauth integrity | SHA-512 | SHA-512 | same |
 | ClientGuid | **stable per-machine** (derived from /etc/machine-id; same across connections) | random per process/connection | **impacket tell (2026-11-30).** A real Windows host keeps one MachineGuid; impacket's changes every run, so "the ClientGuid changes per connection from one host" flags impacket, not a real client. Pin with `-client-guid`. |
@@ -55,7 +55,7 @@ A current Windows 10/11 client sends **five** SMB2 negotiate contexts (MS-SMB2 2
 | Negotiate context (type) | DotNetPacket (.NET) | stock impacket | Note |
 | --- | --- | --- | --- |
 | PREAUTH_INTEGRITY (0x1) | SHA-512, 32-byte salt | SHA-512, 32-byte salt | same |
-| ENCRYPTION (0x2) | AES-128-GCM, AES-128-CCM | AES-128-**CCM only** | Windows offers GCM+CCM |
+| ENCRYPTION (0x2) | AES-128-GCM, AES-128-CCM, AES-256-GCM, AES-256-CCM | AES-128-**CCM only** | Windows offers all four (incl. AES-256) |
 | COMPRESSION (0x3) | LZNT1, LZ77, LZ77+Huffman, Pattern_V1; Flags=CHAINED | **not sent** | **impacket tell** — no compression advertised |
 | NETNAME (0x5) | the dialed host (UTF-16LE) | **not sent** | **impacket tell** — Windows always announces the dialed name |
 | SIGNING (0x8) | AES-128-GMAC, AES-128-CMAC | **not sent** (impacket doesn't even define it) | **impacket tell** — no signing-algorithm negotiation |
@@ -69,6 +69,33 @@ contexts are settable, so a specific build's profile can be reproduced (e.g. a p
 client that omits SIGNING_CAPABILITIES). Verified no crypto regression: the preauth-integrity
 hash folds in the new context bytes automatically, so the signed SESSION_SETUP and a sealed
 `smb2-ls sysvol` (keys derived from that hash) still succeed.
+
+### SMB2 encryption cipher list — one-CCM tool tell vs the Windows four (`smb2-negotiate`) — 2026-12-17
+
+Inside the ENCRYPTION context, the cipher list itself is a fingerprint. impacket hardcodes a
+**single** cipher — `CipherCount = 1`, `Ciphers = \x01\x00` = **AES-128-CCM only** — and its SMB3
+transform only ever does AES-CCM. A modern Windows 11 / Server 2022 client advertises **all four**
+ciphers in the documented built-in "Cipher suite order":
+
+| # | cipher id | Windows (and DotNetPacket) | stock impacket |
+| --- | --- | --- | --- |
+| 1 | `0x0002` AES-128-GCM | ✓ | — |
+| 2 | `0x0001` AES-128-CCM | ✓ | ✓ (its only one) |
+| 3 | `0x0004` AES-256-GCM | ✓ | — |
+| 4 | `0x0003` AES-256-CCM | ✓ | — |
+
+DotNetPacket now offers the full four-cipher list in that order (`Smb2NegotiateRequest.Ciphers`),
+and the SMB3 TRANSFORM path (`Smb2Transform` + `Smb2Crypto`) already keys off whichever cipher the
+server selects, AES-256-GCM/CCM included (key length from `Smb2Transform.KeyBits`). So this is both a
+divergence from impacket (four ciphers incl. AES-256, vs one CCM) and a match to Windows. AES-256 was
+added to SMB 3.1.1 in Windows 11 / Server 2022; the order is Microsoft's documented default (the
+Lanman Workstation "Cipher suite order" GPO). Verified live against the Samba lab (`neg445.pcap` /
+`seal445.pcap`): Wireshark shows the client `CipherCount: 4` in exactly that order; the DC selects
+`AES-128-GCM`; and a sealed `smb2-ls sysvol -smb3-seal` produces 12 SMB2 TRANSFORM_HEADER messages and
+returns the listing — encryption end-to-end intact. **Detection takeaway:** "SMB 3.1.1 ENCRYPTION
+context offering a single AES-128-CCM cipher" keys on impacket while never firing on a real Windows
+client that offers four (and no AES-256 support at all is itself a pre-Win11/Server-2022 or tool
+tell). The list is settable, so a specific client profile can be reproduced.
 
 ### SMB2 CREATE contexts on a file open (`smb2-cat`) — 2026-11-29
 
