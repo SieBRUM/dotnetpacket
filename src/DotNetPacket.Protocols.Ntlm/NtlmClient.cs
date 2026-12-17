@@ -36,7 +36,49 @@ public sealed class NtlmClient
         NtlmNegotiateFlags.Negotiate128 |
         NtlmNegotiateFlags.Negotiate56;
 
-    public string Workstation { get; set; } = Environment.MachineName;
+    /// <summary>
+    /// The workstation name sent in the AUTHENTICATE (Type 3). Defaults to a Windows-shaped NetBIOS
+    /// name (see <see cref="NetbiosWorkstationName"/>) rather than the raw host name: impacket leaves
+    /// this field empty by default, and our previous default (<c>Environment.MachineName</c>) leaked the
+    /// .NET/Linux host name verbatim — a tool/platform tell. A real Windows client sends its uppercase
+    /// NetBIOS computer name here.
+    /// </summary>
+    public string Workstation { get; set; } = NetbiosWorkstationName();
+
+    /// <summary>
+    /// Derives a NetBIOS-legal workstation name from the local host name the way a Windows machine's
+    /// name appears on the wire: take the first DNS label, keep only NetBIOS-legal characters
+    /// (<c>A–Z 0–9 - _</c>), uppercase it, and cap it at the 15-character NetBIOS limit. Falls back to
+    /// <c>WORKSTATION</c> when nothing usable remains. Stable per machine (it is the machine's own name),
+    /// consistent with the stable SMB2 ClientGuid.
+    /// </summary>
+    public static string NetbiosWorkstationName() => NetbiosWorkstationName(Environment.MachineName);
+
+    /// <summary>Shapes an arbitrary host name into a NetBIOS-legal workstation name (see the overload).</summary>
+    public static string NetbiosWorkstationName(string host)
+    {
+        int dot = host.IndexOf('.');
+        if (dot >= 0)
+        {
+            host = host[..dot];
+        }
+
+        var sb = new StringBuilder(15);
+        foreach (char c in host.ToUpperInvariant())
+        {
+            if (sb.Length == 15)
+            {
+                break;
+            }
+
+            if (c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-' or '_')
+            {
+                sb.Append(c);
+            }
+        }
+
+        return sb.Length > 0 ? sb.ToString() : "WORKSTATION";
+    }
 
     /// <summary>
     /// Enables NTLMSSP key exchange: the client picks a random exported session key,

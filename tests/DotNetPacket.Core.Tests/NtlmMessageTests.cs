@@ -85,6 +85,39 @@ public class NtlmClientMessageTests
         Assert.Equal("cifs/server.lab.test", System.Text.Encoding.Unicode.GetString(tn!));
     }
 
+    [Theory]
+    [InlineData("ubuntu-dev.corp.local", "UBUNTU-DEV")]   // first label, uppercased
+    [InlineData("WIN11-CLIENT", "WIN11-CLIENT")]           // already NetBIOS-shaped
+    [InlineData("a_very_long_hostname_1234", "A_VERY_LONG_HOS")] // capped at 15 chars
+    [InlineData("host!!name", "HOSTNAME")]                 // illegal chars dropped
+    [InlineData("...", "WORKSTATION")]                     // nothing usable -> fallback
+    public void NetbiosWorkstationName_ShapesHostName(string host, string expected)
+    {
+        Assert.Equal(expected, NtlmClient.NetbiosWorkstationName(host));
+    }
+
+    [Fact]
+    public void Authenticate_SendsNetbiosShapedWorkstation_NotRawHostName()
+    {
+        // The default workstation must be a NetBIOS-shaped name (uppercase, <=15, legal chars) carried in
+        // the Type 3 Workstation field — not empty (impacket's default) and not a raw lowercase host name.
+        byte[] challenge = BuildChallenge();
+        var client = new NtlmClient();
+        byte[] type3 = client.CreateAuthenticate(challenge, "WORKGROUP", "labuser", "Passw0rd!").Message;
+
+        // Workstation security buffer: Len@44, Offset@48 (Type 3 field descriptors).
+        int wsLen = BitConverter.ToUInt16(type3, 44);
+        int wsOff = (int)BitConverter.ToUInt32(type3, 48);
+        string ws = System.Text.Encoding.Unicode.GetString(type3, wsOff, wsLen);
+
+        Assert.Equal(client.Workstation, ws);
+        Assert.NotEqual(0, wsLen);                                  // not empty (unlike impacket's default)
+        Assert.True(ws.Length <= 15, "NetBIOS names are at most 15 chars");
+        Assert.Equal(ws.ToUpperInvariant(), ws);                    // uppercase, like a Windows NetBIOS name
+        Assert.All(ws, c => Assert.True(
+            c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '-' or '_', $"illegal NetBIOS char '{c}'"));
+    }
+
     // A minimal CHALLENGE (Type 2) with Unicode + TargetInfo flags and an EOL-only target info.
     private static byte[] BuildChallenge()
     {

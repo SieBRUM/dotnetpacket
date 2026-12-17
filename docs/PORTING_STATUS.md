@@ -1725,3 +1725,14 @@ captures here (what differs, why, and whether it is detection-relevant).
   Validated live against Samba: `smb2-ls sysvol` lists the tree and Wireshark shows the Find request at
   `Info Level: SMB2_FIND_ID_BOTH_DIRECTORY_INFO (37)`. Unit tests cover the 0x25 parse and the new
   default; the 0x01 parse test is unchanged (Parse defaults to 0x01 for back-compat). 344 tests pass.
+- **2026-12-17 — NTLM Type 3 workstation name is NetBIOS-shaped, not the raw host name.**
+  `NtlmClient.Workstation` now defaults to a NetBIOS-legal name derived from the local host
+  (`NetbiosWorkstationName`: first DNS label, legal chars only, uppercased, ≤15), rather than
+  `Environment.MachineName` verbatim. impacket leaves the workstation field empty by default; a real
+  Windows client sends its uppercase NetBIOS computer name; our old default leaked the .NET-on-Linux
+  host name (lowercase/long), a platform tell. The shaping is a pure, unit-tested function (theory
+  cases: first-label, cap-at-15, illegal-char drop, fallback `WORKSTATION`); consistent with the
+  stable SMB2 ClientGuid. The workstation name is outside the NTLMv2 proof and the MIC is computed
+  after Type 3 is built, so this does not affect signing. Validated live: `smb2-login` reaches
+  STATUS_SUCCESS / AUTHENTICATED and Wireshark shows `ntlmssp.auth.hostname` as the uppercase NetBIOS
+  name. 350 tests pass.

@@ -142,6 +142,7 @@ the directory-enumeration info class is a clean request-side discriminator — W
 | Type 3 Version block | `10.0.19041` | absent | same |
 | Type 3 MIC | present | present | both send a MIC |
 | Type 3 target info `MsvAvTargetName` | `cifs/<server-dns-name>` | `cifs/<server-dns-name>` | **convergence (2026-11-29).** Both match Windows; DotNetPacket previously **omitted** this pair, which was its own tell — now closed. (`MsvAvChannelBindings` is sent by neither on plain SMB.) |
+| Type 3 Workstation | NetBIOS-shaped host name (uppercase, ≤15, e.g. `VM`) | empty by default | **2026-12-17.** impacket leaves the workstation empty; a real Windows client sends its uppercase NetBIOS computer name. DotNetPacket previously sent `Environment.MachineName` verbatim — a lowercase/long .NET-on-Linux host name was its own platform tell; now shaped to a NetBIOS-legal name (consistent with the stable SMB2 ClientGuid). |
 
 ## Findings (lab: Samba AD DC, 2026-10-31)
 
