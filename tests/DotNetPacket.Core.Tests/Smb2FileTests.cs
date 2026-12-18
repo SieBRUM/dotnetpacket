@@ -247,6 +247,7 @@ public class Smb2ReadRequestTests
         Assert.Equal(0x1000ul, BitConverter.ToUInt64(body, 8));   // Offset
         Assert.Equal(0xAB, body[16]);                             // FileId[0]
         Assert.Equal(49, body.Length);                            // 48 fixed + 1 pad byte
+        Assert.Equal(0x50, body[2]);                              // Padding = 0x50 like Windows/impacket (not 0)
     }
 }
 
@@ -255,8 +256,9 @@ public class Smb2CloseRequestTests
     [Fact]
     public void HasExpectedShape()
     {
-        byte[] body = new Smb2CloseRequest { FileId = new byte[16] }.Pack();
+        byte[] body = new Smb2CloseRequest { FileId = new byte[16], Flags = Smb2CloseRequest.PostQueryAttrib }.Pack();
         Assert.Equal((ushort)24, BitConverter.ToUInt16(body, 0));
+        Assert.Equal((ushort)0x0001, BitConverter.ToUInt16(body, 2)); // POSTQUERY_ATTRIB like Windows (impacket: 0)
         Assert.Equal(24, body.Length);
     }
 }

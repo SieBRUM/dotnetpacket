@@ -715,7 +715,9 @@ public sealed class Smb2Client : IDisposable
     /// <summary>Closes an open FileId.</summary>
     public uint Close(uint treeId, byte[] fileId)
     {
-        var body = new Smb2CloseRequest { FileId = fileId };
+        // POSTQUERY_ATTRIB: a real Windows client requests the final attributes on close (impacket sends
+        // Flags = 0). We discard the returned attributes, but the flag itself matches Windows on the wire.
+        var body = new Smb2CloseRequest { FileId = fileId, Flags = Smb2CloseRequest.PostQueryAttrib };
         (_, Smb2Header header) = Exchange(Smb2Command.Close, treeId, body.Pack());
         return header.Status;
     }

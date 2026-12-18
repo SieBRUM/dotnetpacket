@@ -1101,6 +1101,26 @@ sign-and-seal bind**.
   `sasl buffer` dissection remains the third-column work.) Three `NtlmLdapSealer` unit tests pin the
   wrap layout, the sealed checksum, the mechListMIC reset-and-advance, and keystream-synced unwrap.
 
+### SMB2 CLOSE flags + READ padding — 2026-12-18
+
+Two per-operation SMB2 request fields brought in line with a real Windows client:
+
+- **CLOSE `Flags` = `SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB` (0x0001)** (MS-SMB2 2.2.15). A real Windows
+  redirector sets this on essentially every CLOSE, asking the server to return the file's final
+  attributes; **impacket always sends `Flags = 0`** (`smb3.py` `smbClose['Flags'] = 0`), and DotNetPacket
+  used to as well. We now set POSTQUERY_ATTRIB on `Smb2Client.Close()`. The only on-wire effect beyond the
+  flag is that the server populates the (otherwise zero) attribute block in the CLOSE response, which we
+  ignore — so this is a clean divergence from impacket toward Windows at no functional cost.
+- **READ `Padding` = `0x50`** (MS-SMB2 2.2.19). This byte is the offset from the SMB2 header at which the
+  client asks the server to place the read data; the natural value is `0x50` = 64-byte header + 16-byte
+  READ-response fixed part. **Both Windows and impacket send `0x50`** (`smb3.py` `smbRead['Padding'] = 0x50`);
+  DotNetPacket used to send `0`, which matched *neither* — a DotNetPacket-only tell on every read. Fixed to
+  `0x50`. (This one is a realism/fingerprint fix, not an impacket divergence — we were the odd one out.)
+
+Validated live against the Samba server: `smb2-ls sysvol` (open+close) and `rpc-shares` (IPC$ named-pipe
+reads at padding 0x50 + pipe close) both still return their data; unit tests pin READ `body[2] == 0x50` and
+CLOSE `Flags == 0x0001`. 356 tests pass.
+
 ## Signature-divergence audit (2026-11-15)
 
 A full sweep of `src/` for places where DotNetPacket could accidentally carry an

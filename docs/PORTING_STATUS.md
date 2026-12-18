@@ -1838,3 +1838,13 @@ captures here (what differs, why, and whether it is detection-relevant).
   Validated live against the Samba KDC: `kerb-tgt` returns an AES-256 TGT, `get-npusers` (credentialed)
   completes its no-preauth AS-REQ path. Two AS-REQ known-bytes vectors updated; 356 tests pass. See
   docs/WIRE_DIFF.md (2026-12-17, AS-REQ sname name-type note).
+- **2026-12-18 — SMB2 CLOSE POSTQUERY_ATTRIB flag + READ padding 0x50.** Two per-operation SMB2 request
+  fields matched to a real Windows client. (1) `Smb2Client.Close()` now sets CLOSE
+  `Flags = SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB (0x0001)` (MS-SMB2 2.2.15) like a Windows redirector;
+  impacket always sends Flags 0. We ignore the returned attributes, so it is a free divergence from
+  impacket toward Windows. (2) `Smb2ReadRequest` now sends `Padding = 0x50` (MS-SMB2 2.2.19), the natural
+  data-placement offset (64-byte header + 16-byte READ fixed part); Windows and impacket both send 0x50
+  and DotNetPacket used to send 0 — a .NET-only tell on every read, now fixed (a realism/fingerprint fix,
+  not an impacket divergence). Validated live against Samba: smb2-ls (open+close) and rpc-shares (IPC$
+  pipe reads + pipe close) both return their data; unit tests pin READ body[2]==0x50 and CLOSE
+  Flags==0x0001. 356 tests pass. See docs/WIRE_DIFF.md (2026-12-18, SMB2 CLOSE/READ note).

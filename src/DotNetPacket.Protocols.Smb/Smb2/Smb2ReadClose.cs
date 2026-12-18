@@ -18,7 +18,11 @@ public sealed class Smb2ReadRequest : NetStructure
     public override void PackInto(ByteWriter writer)
     {
         writer.WriteUInt16(49);          // StructureSize (fixed 48, +1)
-        writer.WriteByte(0);             // Padding
+        // Padding: the byte offset from the SMB2 header where the server should place the read data.
+        // Windows (and impacket) send 0x50 = 64-byte SMB2 header + 16-byte READ-response fixed part — the
+        // natural landing offset. DotNetPacket used to send 0, which matched neither and was a .NET-only
+        // tell on every read (MS-SMB2 2.2.19).
+        writer.WriteByte(0x50);          // Padding
         writer.WriteByte(0);             // Flags
         writer.WriteUInt32(Length);
         writer.WriteUInt64(Offset);
@@ -63,6 +67,15 @@ public sealed class Smb2ReadResponse : NetStructure
 /// <summary>SMB2 CLOSE request (MS-SMB2 2.2.15). Closes an open FileId.</summary>
 public sealed class Smb2CloseRequest : NetStructure
 {
+    /// <summary>
+    /// SMB2_CLOSE_FLAG_POSTQUERY_ATTRIB (MS-SMB2 2.2.15): ask the server to return the file's final
+    /// attributes in the CLOSE response. A real Windows client's redirector sets this on essentially
+    /// every close; impacket always sends Flags = 0. Setting it is a divergence from impacket toward
+    /// Windows with no downside — the only effect is that the (otherwise-zero) attribute fields in the
+    /// CLOSE response are populated, which the client may ignore.
+    /// </summary>
+    public const ushort PostQueryAttrib = 0x0001;
+
     public override ByteOrder ByteOrder => ByteOrder.Little;
 
     public ushort Flags { get; set; }
