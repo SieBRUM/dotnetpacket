@@ -8,22 +8,43 @@ namespace DotNetPacket.Protocols.Dcerpc;
 /// </summary>
 /// <remarks>
 /// Covers OpenHKLM/GetVersion/OpenKey/CloseKey plus value reads (QueryValue and
-/// EnumValue). BaseRegEnumKey / BaseRegQueryInfoKey remain unported (QueryInfoKey
-/// faults on standalone Samba); they are tracked in PORTING_STATUS.
+/// EnumValue) and the reg.py write/save path: BaseRegCreateKey, BaseRegSetValue,
+/// BaseRegDeleteKey, BaseRegDeleteValue, and BaseRegSaveKey (the hive-exfil
+/// mechanism secretsdump/regsecrets use). BaseRegQueryInfoKey remains unported
+/// (it faults on standalone Samba); tracked in PORTING_STATUS.
 /// </remarks>
 public static class Winreg
 {
     private const ushort OpnumOpenLocalMachine = 2;   // OpenHKLM
     private const ushort OpnumBaseRegCloseKey = 5;
+    private const ushort OpnumBaseRegCreateKey = 6;
+    private const ushort OpnumBaseRegDeleteKey = 7;
+    private const ushort OpnumBaseRegDeleteValue = 8;
     private const ushort OpnumBaseRegEnumKey = 9;
     private const ushort OpnumBaseRegEnumValue = 10;
     private const ushort OpnumBaseRegOpenKey = 15;
     private const ushort OpnumBaseRegQueryValue = 17;
+    private const ushort OpnumBaseRegSaveKey = 20;
+    private const ushort OpnumBaseRegSetValue = 22;
     private const ushort OpnumBaseRegGetVersion = 26;
 
     private const uint MaximumAllowed = 0x02000000;
     private const uint ErrorMoreData = 0x000000EA;
     private const uint ErrorNoMoreItems = 0x00000103;
+
+    // REG_* value types (MS-RRP 2.2.9 / winnt.h) used by SetValue.
+    public const uint RegSz = 1;
+    public const uint RegExpandSz = 2;
+    public const uint RegBinary = 3;
+    public const uint RegDword = 4;
+    public const uint RegMultiSz = 7;
+    public const uint RegQword = 11;
+
+    // dwOptions / disposition (MS-RRP 3.1.5.7). REG_OPTION_NON_VOLATILE is 0 — what a real
+    // Windows "reg add" sends for a persistent key; impacket hBaseRegCreateKey defaults to
+    // 0x00000001 (REG_OPTION_VOLATILE), so sending 0 is both realistic and divergent (see WIRE_DIFF).
+    private const uint RegOptionNonVolatile = 0x00000000;
+    private const uint RegCreatedNewKey = 0x00000001;
 
     /// <summary>A registry value read: its REG_* type, raw data, and the call's return code.</summary>
     public sealed record RegValue(uint Type, byte[] Data, uint ReturnCode)
@@ -390,5 +411,146 @@ public static class Winreg
         var reader = new NdrReader(stub);
         reader.ReadContextHandle();
         return reader.ReadUInt32();
+    }
+
+    /// <summary>
+    /// BaseRegCreateKey (opnum 6): create or open a subkey under an open key (the reg.py
+    /// "add key" write). Port of impacket <c>hBaseRegCreateKey</c>, with one deliberate,
+    /// Windows-matching divergence: <c>dwOptions = REG_OPTION_NON_VOLATILE (0)</c> — what a real
+    /// <c>reg add</c> sends for a persistent key — rather than impacket's <c>0x00000001</c>
+    /// (REG_OPTION_VOLATILE). lpClass is an empty NULL-buffer string and lpSecurityAttributes
+    /// carries a NULL security descriptor, exactly as reg.py does. Lab-only (write).
+    /// </summary>
+    public static ScHandleResult CreateKey(DcerpcPipe pipe, byte[] hKey, string subKey, uint desiredAccess = MaximumAllowed)
+    {
+        var reader = new NdrReader(pipe.Call(OpnumBaseRegCreateKey, BuildCreateKey(hKey, subKey, desiredAccess)));
+        byte[] handle = reader.ReadContextHandle();
+        // lpdwDisposition [out]
+        if (reader.ReadReferent() != 0)
+        {
+            reader.ReadUInt32();
+        }
+
+        return new ScHandleResult(handle, reader.ReadUInt32());
+    }
+
+    /// <summary>
+    /// BaseRegSetValue (opnum 22): write a named value under an open key (the reg.py "add value").
+    /// Port of impacket <c>hBaseRegSetValue</c>; <paramref name="data"/> is the already-packed
+    /// REG_* payload (see <see cref="PackSz"/> / <see cref="PackDword"/>). Lab-only (write).
+    /// </summary>
+    public static uint SetValue(DcerpcPipe pipe, byte[] hKey, string valueName, uint type, byte[] data)
+    {
+        var reader = new NdrReader(pipe.Call(OpnumBaseRegSetValue, BuildSetValue(hKey, valueName, type, data)));
+        return reader.ReadUInt32();
+    }
+
+    /// <summary>BaseRegDeleteKey (opnum 7): delete a subkey (reg.py delete). Lab-only (write).</summary>
+    public static uint DeleteKey(DcerpcPipe pipe, byte[] hKey, string subKey)
+        => new NdrReader(pipe.Call(OpnumBaseRegDeleteKey, BuildDeleteKey(hKey, subKey))).ReadUInt32();
+
+    /// <summary>BaseRegDeleteValue (opnum 8): delete a named value (reg.py delete). Lab-only (write).</summary>
+    public static uint DeleteValue(DcerpcPipe pipe, byte[] hKey, string valueName)
+        => new NdrReader(pipe.Call(OpnumBaseRegDeleteValue, BuildDeleteValue(hKey, valueName))).ReadUInt32();
+
+    /// <summary>
+    /// BaseRegSaveKey (opnum 20): save an open key's hive to a file on the server (the exact
+    /// mechanism secretsdump/regsecrets use to exfiltrate SAM/SECURITY/SYSTEM). Port of impacket
+    /// <c>hBaseRegSaveKey</c> with a NULL pSecurityAttributes. High detection value. Lab-only (write).
+    /// </summary>
+    public static uint SaveKey(DcerpcPipe pipe, byte[] hKey, string fileName)
+        => new NdrReader(pipe.Call(OpnumBaseRegSaveKey, BuildSaveKey(hKey, fileName))).ReadUInt32();
+
+    /// <summary>Builds the BaseRegCreateKey (opnum 6) request stub. Exposed for tests / offline analysis.</summary>
+    public static byte[] BuildCreateKey(byte[] hKey, string subKey, uint desiredAccess = MaximumAllowed)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(hKey);          // hKey [in]
+        ndr.WriteRrpUnicodeString(subKey);     // lpSubKey
+        WriteNullRrpUnicodeString(ndr);        // lpClass (empty, NULL buffer)
+        ndr.WriteUInt32(RegOptionNonVolatile); // dwOptions (0 = NON_VOLATILE; Windows-matching)
+        ndr.WriteUInt32(desiredAccess);        // samDesired
+        WriteNullSecurityAttributes(ndr);      // lpSecurityAttributes (present ptr, NULL descriptor)
+        ndr.WriteReferent(true);               // lpdwDisposition [in,out,unique]
+        ndr.WriteUInt32(RegCreatedNewKey);
+        return ndr.ToArray();
+    }
+
+    /// <summary>Builds the BaseRegSetValue (opnum 22) request stub. Exposed for tests / offline analysis.</summary>
+    public static byte[] BuildSetValue(byte[] hKey, string valueName, uint type, byte[] data)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(hKey);          // hKey [in]
+        ndr.WriteRrpUnicodeString(valueName);  // lpValueName
+        ndr.WriteUInt32(type);                 // dwType
+        ndr.WriteUInt32((uint)data.Length);    // lpData conformant array: MaxCount
+        ndr.WriteBytes(data);                  //   raw packed bytes
+        ndr.Align(4);
+        ndr.WriteUInt32((uint)data.Length);    // cbData
+        return ndr.ToArray();
+    }
+
+    /// <summary>Builds the BaseRegDeleteKey (opnum 7) request stub. Exposed for tests / offline analysis.</summary>
+    public static byte[] BuildDeleteKey(byte[] hKey, string subKey)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(hKey);
+        ndr.WriteRrpUnicodeString(subKey, trailingAlign: false); // lpSubKey is the final field
+        return ndr.ToArray();
+    }
+
+    /// <summary>Builds the BaseRegDeleteValue (opnum 8) request stub. Exposed for tests / offline analysis.</summary>
+    public static byte[] BuildDeleteValue(byte[] hKey, string valueName)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(hKey);
+        ndr.WriteRrpUnicodeString(valueName, trailingAlign: false); // lpValueName is the final field
+        return ndr.ToArray();
+    }
+
+    /// <summary>Builds the BaseRegSaveKey (opnum 20) request stub. Exposed for tests / offline analysis.</summary>
+    public static byte[] BuildSaveKey(byte[] hKey, string fileName)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(hKey);          // hKey [in]
+        ndr.WriteRrpUnicodeString(fileName);   // lpFile
+        ndr.WriteReferent(false);              // pSecurityAttributes = NULL
+        return ndr.ToArray();
+    }
+
+    /// <summary>Packs a REG_SZ / REG_EXPAND_SZ value: UTF-16LE plus a terminating NUL.</summary>
+    public static byte[] PackSz(string value)
+    {
+        byte[] body = System.Text.Encoding.Unicode.GetBytes(value);
+        byte[] packed = new byte[body.Length + 2];
+        Array.Copy(body, packed, body.Length);
+        return packed; // trailing NUL already zeroed
+    }
+
+    /// <summary>Packs a REG_DWORD value: 4 bytes little-endian.</summary>
+    public static byte[] PackDword(uint value) => BitConverter.GetBytes(value);
+
+    /// <summary>An empty RRP_UNICODE_STRING with a NULL buffer (Length 0, MaximumLength 0, NULL ptr).</summary>
+    private static void WriteNullRrpUnicodeString(NdrWriter ndr)
+    {
+        ndr.WriteUInt16(0);          // Length
+        ndr.WriteUInt16(0);          // MaximumLength
+        ndr.WriteReferent(false);    // Buffer = NULL
+    }
+
+    /// <summary>
+    /// A present PRPC_SECURITY_ATTRIBUTES whose descriptor is NULL: referent, nLength 0,
+    /// RPC_SECURITY_DESCRIPTOR{ lpSecurityDescriptor=NULL, cbIn 0, cbOut 0 }, bInheritHandle 0,
+    /// then Align(4). impacket pads that trailing byte with 0xAAAAAA; we emit 0x00 (see WIRE_DIFF).
+    /// </summary>
+    private static void WriteNullSecurityAttributes(NdrWriter ndr)
+    {
+        ndr.WriteReferent(true);     // lpSecurityAttributes present
+        ndr.WriteUInt32(0);          // nLength
+        ndr.WriteReferent(false);    // RpcSecurityDescriptor.lpSecurityDescriptor = NULL
+        ndr.WriteUInt32(0);          // cbInSecurityDescriptor
+        ndr.WriteUInt32(0);          // cbOutSecurityDescriptor
+        ndr.WriteByte(0);            // bInheritHandle
+        ndr.Align(4);                // pad (0x00; impacket 0xAAAAAA)
     }
 }

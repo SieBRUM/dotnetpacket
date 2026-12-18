@@ -130,7 +130,7 @@ public sealed class NdrWriter
     /// NUL-terminated wide string where Length == MaximumLength count the NUL,
     /// followed inline by its conformant-varying buffer (also NUL-terminated).
     /// </summary>
-    public void WriteRrpUnicodeString(string value)
+    public void WriteRrpUnicodeString(string value, bool trailingAlign = true)
     {
         uint count = (uint)(value.Length + 1); // characters incl. the NUL terminator
         WriteUInt16((ushort)(count * 2));       // Length (bytes)
@@ -140,7 +140,13 @@ public sealed class NdrWriter
         WriteUInt32(0);                          // Offset
         WriteUInt32(count);                      // ActualCount
         _buffer.AddRange(Encoding.Unicode.GetBytes(value + "\0"));
-        Align(4);
+
+        // NDR alignment pad belongs BEFORE the next field, so a string that is the final field in a
+        // stub (e.g. BaseRegDeleteKey's lpSubKey) gets no trailing pad — matching Windows/impacket.
+        if (trailingAlign)
+        {
+            Align(4);
+        }
     }
 
     /// <summary>

@@ -5421,6 +5421,140 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-regadd":
+    {
+        // reg.py "reg add": winreg OpenHKLM -> BaseRegCreateKey(subkey) and, if a value is given,
+        // BaseRegSetValue. CreateKey sends dwOptions = REG_OPTION_NON_VOLATILE (0, what a real
+        // reg.exe sends; impacket sends VOLATILE) — see WIRE_DIFF. Lab-only (write).
+        const string raUsage =
+            "usage: rpc-regadd <[domain/]user[:password]@host> <subkey> [value type=sz data] [port]\n  type: sz | dword";
+        Creds _c = Creds.ResolveOrExit(args, 1, raUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        if (ci >= args.Length) { Console.Error.WriteLine(raUsage); return 2; }
+        string subKey = args[ci++];
+        string? valueName = args.Length > ci ? args[ci++] : null;
+        string regType = args.Length > ci ? args[ci++] : "sz";
+        string data = args.Length > ci ? args[ci++] : string.Empty;
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated) { Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}"); return 1; }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Winreg.Pipe);
+        pipe.Bind(DcerpcInterface.Winreg);
+
+        ScHandleResult hklm = Winreg.OpenHklm(pipe);
+        if (!hklm.Success) { Console.Error.WriteLine($"OpenHKLM failed: 0x{hklm.ReturnCode:X8}"); return 1; }
+
+        ScHandleResult key = Winreg.CreateKey(pipe, hklm.Handle, subKey);
+        Console.WriteLine($"BaseRegCreateKey HKLM\\{subKey} -> 0x{key.ReturnCode:X8}" + (key.Success ? " (ok)" : ""));
+        if (key.Success && valueName is not null)
+        {
+            (uint type, byte[] packed) = regType.ToLowerInvariant() == "dword"
+                ? (Winreg.RegDword, Winreg.PackDword(uint.Parse(data)))
+                : (Winreg.RegSz, Winreg.PackSz(data));
+            uint setRc = Winreg.SetValue(pipe, key.Handle, valueName, type, packed);
+            Console.WriteLine($"BaseRegSetValue {valueName} ({(type == Winreg.RegDword ? "REG_DWORD" : "REG_SZ")}) -> 0x{setRc:X8}" + (setRc == 0 ? " (ok)" : ""));
+        }
+
+        if (key.Success) Winreg.CloseKey(pipe, key.Handle);
+        Winreg.CloseKey(pipe, hklm.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+        return 0;
+    }
+
+    case "rpc-regdel":
+    {
+        // reg.py "reg delete": winreg OpenHKLM -> BaseRegDeleteValue (if a value is named) else
+        // BaseRegDeleteKey(subkey). Lab-only (write).
+        const string rdUsage = "usage: rpc-regdel <[domain/]user[:password]@host> <subkey> [value] [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, rdUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        if (ci >= args.Length) { Console.Error.WriteLine(rdUsage); return 2; }
+        string subKey = args[ci++];
+        string? valueName = args.Length > ci ? args[ci++] : null;
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated) { Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}"); return 1; }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Winreg.Pipe);
+        pipe.Bind(DcerpcInterface.Winreg);
+
+        ScHandleResult hklm = Winreg.OpenHklm(pipe);
+        if (!hklm.Success) { Console.Error.WriteLine($"OpenHKLM failed: 0x{hklm.ReturnCode:X8}"); return 1; }
+
+        if (valueName is not null)
+        {
+            ScHandleResult key = Winreg.OpenKey(pipe, hklm.Handle, subKey);
+            if (!key.Success) { Console.Error.WriteLine($"OpenKey {subKey} failed: 0x{key.ReturnCode:X8}"); return 1; }
+            uint rc = Winreg.DeleteValue(pipe, key.Handle, valueName);
+            Console.WriteLine($"BaseRegDeleteValue HKLM\\{subKey} : {valueName} -> 0x{rc:X8}" + (rc == 0 ? " (ok)" : ""));
+            Winreg.CloseKey(pipe, key.Handle);
+        }
+        else
+        {
+            uint rc = Winreg.DeleteKey(pipe, hklm.Handle, subKey);
+            Console.WriteLine($"BaseRegDeleteKey HKLM\\{subKey} -> 0x{rc:X8}" + (rc == 0 ? " (ok)" : ""));
+        }
+
+        Winreg.CloseKey(pipe, hklm.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+        return 0;
+    }
+
+    case "rpc-regsave":
+    {
+        // reg.py / secretsdump hive-grab: winreg OpenHKLM -> OpenKey(subkey) -> BaseRegSaveKey to a
+        // file on the SERVER. This is the exact mechanism secretsdump/regsecrets use to dump the
+        // SAM/SECURITY/SYSTEM hives, so it carries strong detection value. Lab-only (write).
+        const string rsUsage = "usage: rpc-regsave <[domain/]user[:password]@host> <subkey> <server-file-path> [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, rsUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        if (ci + 1 >= args.Length) { Console.Error.WriteLine(rsUsage); return 2; }
+        string subKey = args[ci++];
+        string serverFile = args[ci++];
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated) { Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}"); return 1; }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Winreg.Pipe);
+        pipe.Bind(DcerpcInterface.Winreg);
+
+        ScHandleResult hklm = Winreg.OpenHklm(pipe);
+        if (!hklm.Success) { Console.Error.WriteLine($"OpenHKLM failed: 0x{hklm.ReturnCode:X8}"); return 1; }
+
+        ScHandleResult key = Winreg.OpenKey(pipe, hklm.Handle, subKey);
+        if (!key.Success) { Console.Error.WriteLine($"OpenKey {subKey} failed: 0x{key.ReturnCode:X8}"); return 1; }
+
+        uint rc = Winreg.SaveKey(pipe, key.Handle, serverFile);
+        Console.WriteLine($"BaseRegSaveKey HKLM\\{subKey} -> {serverFile} : 0x{rc:X8}" + (rc == 0 ? " (ok)" : ""));
+
+        Winreg.CloseKey(pipe, key.Handle);
+        Winreg.CloseKey(pipe, hklm.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+        return 0;
+    }
+
     case "smb2-ls":
     {
         // Directory listing over SMB2: TREE_CONNECT + CREATE(dir) + QUERY_DIRECTORY + CLOSE.

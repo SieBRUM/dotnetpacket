@@ -111,7 +111,7 @@ src/
     Samr.cs                        #   samr connect/enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd)
     Svcctl.cs                      #   svcctl SCM: service enumeration + per-service config + live status (services.py) + control (psexec, lab-only)
     SmbExecCommand.cs              #   smbexec: service binPath builder — same behaviour as impacket, deliberately divergent string tokens (see WIRE_DIFF)
-    Winreg.cs                      #   winreg remote registry (MS-RRP): OpenHKLM/GetVersion/OpenKey/QueryValue/EnumValue/EnumKey/Close
+    Winreg.cs                      #   winreg remote registry (MS-RRP): OpenHKLM/GetVersion/OpenKey/QueryValue/EnumValue/EnumKey/Close + write/save: CreateKey/SetValue/DeleteKey/DeleteValue/SaveKey (reg.py; SaveKey = secretsdump hive-grab)
     Tsch.cs                        #   Task Scheduler (MS-TSCH) SchRpcRegisterTask/Run/Delete/GetLastRunInfo + atexec task XML (same behaviour as impacket, deliberately divergent IOC constants; see WIRE_DIFF) (Windows-only)
     Mgmt.cs                        #   rpc_mgmt inq_if_ids (rpcdump: enumerate registered interfaces)
     Epm.cs                         #   endpoint mapper ept_map (resolve an interface to its TCP port)
@@ -279,6 +279,9 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-reg <target> [subkey]
 dotnet run --project src/DotNetPacket.Examples -- rpc-regquery <target> <subkey> <value>
 dotnet run --project src/DotNetPacket.Examples -- rpc-regenum <target> [subkey]
 dotnet run --project src/DotNetPacket.Examples -- rpc-regkeys <target> [subkey]
+dotnet run --project src/DotNetPacket.Examples -- rpc-regadd <target> <subkey> [value type=sz|dword data] [port]   # reg add (MS-RRP): BaseRegCreateKey (+ optional BaseRegSetValue); dwOptions=NON_VOLATILE like Windows (lab, write)
+dotnet run --project src/DotNetPacket.Examples -- rpc-regdel <target> <subkey> [value] [port]   # reg delete (MS-RRP): BaseRegDeleteValue if a value is named, else BaseRegDeleteKey (lab, write)
+dotnet run --project src/DotNetPacket.Examples -- rpc-regsave <target> <subkey> <server-file-path> [port]   # reg save (MS-RRP BaseRegSaveKey): the secretsdump/regsecrets hive-grab mechanism (lab, write)
 dotnet run --project src/DotNetPacket.Examples -- rpc-dump <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-addcomputer <target> <computer-name> [port]   # addcomputer (SAMR): create+delete a machine account (lab)
 dotnet run --project src/DotNetPacket.Examples -- atexec <target> <command> [port]   # atexec: Task Scheduler command exec (MS-TSCH, Windows-only)

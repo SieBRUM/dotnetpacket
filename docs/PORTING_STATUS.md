@@ -2044,3 +2044,18 @@ captures here (what differs, why, and whether it is detection-relevant).
   (wmiexec / dcomexec execution) — and the IDispatch/VARIANT codec. These are the large, unvalidatable
   (no Windows target, no WMI on Samba) codecs; the request/activation surface they sit on is ported and
   byte-checked. Third-column (real-Windows) capture is the remaining validation.
+- **2026-12-18 — winreg write/save ops + rpc-regadd/rpc-regdel/rpc-regsave (reg.py).** Completes the
+  MS-RRP example beyond the read path with BaseRegCreateKey (opnum 6), BaseRegSetValue (22),
+  BaseRegDeleteKey (7), BaseRegDeleteValue (8), and BaseRegSaveKey (20) — the last being the exact
+  hive-exfil mechanism secretsdump/regsecrets use. Each builder is a known-answer test asserting
+  byte-for-byte parity with impacket v0.13.1 except the two documented NDR divergences (sequential
+  referent ids, 0x00 pad) and one principled realism divergence: CreateKey sends
+  `dwOptions = REG_OPTION_NON_VOLATILE (0)` — what a real Windows `reg add` sends for a persistent key —
+  where impacket hardcodes `0x00000001` (REG_OPTION_VOLATILE). Also fixed WriteRrpUnicodeString to
+  omit the trailing NDR alignment pad when the string is the final field (BaseRegDeleteKey), matching
+  Windows/impacket (90 bytes, not 92). New commands: `rpc-regadd` (create key + optional value),
+  `rpc-regdel` (delete value or key), `rpc-regsave` (save a hive to a server path). Live against the
+  lab Samba DC: CreateKey/SetValue/DeleteValue/DeleteKey all return 0x0 (the key round-trips);
+  SaveKey emits the wire call and returns a clean 0xA1 ERROR_BAD_PATHNAME (Samba's registry backend
+  does not honor SaveKey to an arbitrary path — the detection-relevant traffic is still emitted and
+  cleanly parsed). 405 tests pass. Lab-only (write).
