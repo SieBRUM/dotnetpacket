@@ -296,7 +296,7 @@ same 3-context list as the `BIND`, matching Windows (verified on the wire: BIND 
 | SEAL + KEY_EXCH | set | set | both negotiate key exchange and sealing |
 | Sealed REQUEST layout | sign whole PDU minus verifier; seal stub only | identical | **durable behavioral signal** — the NTLM2 "sign-all / seal-data" shape is the same in both runtimes |
 | `sec_trailer.auth_context_id` | **0** (Windows) | `747920` on the bind, `_ctx+79231` on each request | **new divergence (2026-12-18)** — see below |
-| auth-pad fill | **`0x00`** (Windows) | `0xFF` | **new divergence (2026-12-18)** — see below |
+| auth-pad fill | **`0x00`** (Windows) | `0xBB` on the request (`0xFF` on the bind) | **new divergence (2026-12-18)** — see below |
 
 ### Endpoint mapper `ept_map` request (ncacn_ip_tcp:135)
 
@@ -324,7 +324,7 @@ aligned to what a real Windows SSPI client emits.
 | Field | DotNetPacket (.NET) now | was | stock impacket | real Windows |
 | --- | --- | --- | --- | --- |
 | `sec_trailer.auth_context_id` | **`0`** | random 32-bit per run | `747920` (`0x000B69D0`) on the BIND; `_ctx + 79231` (= `79231` for the first context) on every REQUEST | **`0`** for the single/primary security context on the connection |
-| auth-pad fill (stub→4-byte alignment) | **`0x00`** | `0xBB` | `0xFF` (`rpcrt.py`: `pduData += b'\xFF'*pad`) | **`0x00`** (zero-fill) |
+| auth-pad fill (stub→4-byte alignment) | **`0x00`** | `0xBB` | `0xBB` on the request (`rpcrt.py` `_transport_send`: `pduData += b'\xBB'*pad`); `0xFF` only on the BIND (`rpcrt.py` `bind`) | **`0x00`** (zero-fill) |
 
 - **Why this is safe.** `auth_context_id` only has to be *consistent* within a
   connection so the receiver can pair a verifier with its context; `0` is the
@@ -335,13 +335,17 @@ aligned to what a real Windows SSPI client emits.
 - **Detection value.** impacket's `auth_context_id` is a pair of famous
   constants (`747920` on the bind, `79231`-offset on requests) that a detection
   can key on directly; our old random value was itself a .NET-only signal (a
-  fresh 32-bit number each run, and never Windows' `0`). The pad fill was the
-  same story: impacket `0xFF`, us `0xBB`, Windows `0x00`. Matching Windows on
-  both removes two DotNetPacket-specific tells and makes the sealed-RPC traffic
-  diff cleanly against a real client.
+  fresh 32-bit number each run, and never Windows' `0`). The pad fill is a
+  different shape: on the **request** PDU impacket fills `0xBB` and our old value
+  `0xBB` *matched* it, so moving to `0x00` diverges from impacket toward Windows
+  (impacket uses `0xFF` only on the BIND pad, not the request). Matching Windows
+  on both the context id and the pad removes an auth_context_id tell and converts
+  a request-pad byte that had matched impacket into a Windows-matching one, so the
+  sealed-RPC traffic diffs cleanly against a real client.
 - **Impacket source:** `impacket/dcerpc/v5/rpcrt.py` — `('auth_ctx_id','<L=747920')`
   (sec_trailer default), `sec_trailer['auth_ctx_id'] = self._ctx + 79231`
-  (per-request), `packet['pduData'] += b'\xFF'*pad` (pad fill).
+  (per-request); the request auth pad is `rpc_packet['pduData'] += b'\xBB'*pad`
+  (`_transport_send`), while `packet['pduData'] += b'\xFF'*pad` is the BIND pad.
 - **DotNetPacket source:** `DcerpcPipe.cs` (`_authContextId = 0`),
   `DcerpcRequest.cs` (pad fill `0x00`).
 

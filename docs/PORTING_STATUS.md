@@ -1915,3 +1915,13 @@ captures here (what differs, why, and whether it is detection-relevant).
   has UNICODE+OEM and Type 3 keeps UNICODE without OEM; 360 tests pass. Validated live: smb2-login
   AUTHENTICATED, rpc-samrdump (sealed DCERPC) enumerates, get-adcomputers (LDAP NTLM bind) enumerates.
   See docs/WIRE_DIFF.md (2026-12-18, NTLMSSP_NEGOTIATE_OEM note).
+- **2026-12-18 — doc-accuracy correction to the 2026-12-18 DCERPC auth-pad note.** The original note and
+  the DcerpcRequest.cs comment cited impacket's REQUEST auth-pad as 0xFF; that 0xFF is actually
+  impacket's BIND pad (rpcrt.py bind()). impacket's per-request pad is 0xBB (rpcrt.py _transport_send:
+  pduData += b'\xBB'*pad). Our old request pad was 0xBB — i.e. it had MATCHED impacket's request pad —
+  so the shipped 0xBB->0x00 change is still a real divergence from impacket toward Windows (0x00); only
+  the cited impacket byte for the request path was wrong. Corrected the DcerpcRequest.cs comments and the
+  WIRE_DIFF auth-pad rows/section. Comment/doc-only; no code behaviour change. (Surfaced by the round-3
+  DCERPC/NDR research pass, which otherwise found the DCERPC request/NDR surface mined out: NDR referent
+  ids already MIDL-scheme + consistent, NDR pad already zero-fill, pfc_flags already matching; alloc_hint
+  including the auth pad is a capture-gated defer.)

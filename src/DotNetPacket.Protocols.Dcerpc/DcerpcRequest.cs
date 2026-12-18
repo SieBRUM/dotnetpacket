@@ -51,9 +51,11 @@ public sealed class DcerpcRequest
         Array.Copy(Stub, plainData, Stub.Length);
         for (int i = Stub.Length; i < plainData.Length; i++)
         {
-            plainData[i] = 0x00; // auth pad fill: zero like Windows SSPI. impacket fills 0xFF
-                                 // (rpcrt.py: pduData += b'\xFF'*pad) and we used to fill 0xBB — a
-                                 // .NET-only tell. Pad bytes are ignored on receipt (MS-RPCE 2.2.2.11).
+            plainData[i] = 0x00; // auth pad fill: zero like Windows SSPI. impacket fills the per-request
+                                 // pad with 0xBB (rpcrt.py _transport_send: pduData += b'\xBB'*pad; it
+                                 // uses 0xFF only on the BIND). We used to fill 0xBB too — i.e. matching
+                                 // impacket's request pad — so 0x00 now diverges from impacket toward
+                                 // Windows. Pad bytes are ignored on receipt (MS-RPCE 2.2.2.11).
         }
 
         byte[] trailerBytes = new DcerpcSecTrailer
@@ -105,7 +107,7 @@ public sealed class DcerpcRequest
         Array.Copy(Stub, plainData, Stub.Length);
         for (int i = Stub.Length; i < plainData.Length; i++)
         {
-            plainData[i] = 0x00; // auth pad fill: zero like Windows SSPI (impacket 0xFF; was 0xBB).
+            plainData[i] = 0x00; // auth pad fill: zero like Windows SSPI (impacket's request pad is 0xBB; was 0xBB here too).
         }
 
         byte[] body;
