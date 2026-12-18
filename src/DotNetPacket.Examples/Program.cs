@@ -2634,6 +2634,99 @@ switch (args[0])
         return 0;
     }
 
+    case "describe-ticket":
+    {
+        // describeTicket.py: parse a .ccache or .kirbi file and print the credential(s) it holds —
+        // principals, encryption type, ticket flags, validity window, session-key and ticket sizes.
+        // Offline, no network, no credentials.
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("usage: describe-ticket <file.ccache|file.kirbi>");
+            return 2;
+        }
+
+        byte[] data = File.ReadAllBytes(args[1]);
+        IReadOnlyList<CcacheCredential> creds;
+        string format;
+        if (KrbCred.IsKirbi(data))
+        {
+            format = "kirbi (KRB-CRED)";
+            creds = KrbCred.Parse(data);
+        }
+        else if (KrbCred.IsCcache(data))
+        {
+            format = "ccache (MIT v4)";
+            creds = CCache.Parse(data).Credentials;
+        }
+        else
+        {
+            Console.Error.WriteLine($"unknown ticket format (first byte 0x{(data.Length > 0 ? data[0] : 0):X2}); expected ccache (0x05) or kirbi (0x76).");
+            return 1;
+        }
+
+        Console.WriteLine($"{args[1]}: {format}, {creds.Count} credential(s)");
+        int n = 0;
+        foreach (CcacheCredential c in creds)
+        {
+            Console.WriteLine($"[{n++}] {c.ClientName}@{c.ClientRealm}  ->  {c.ServerName}@{c.ServerRealm}");
+            Console.WriteLine($"      etype    : {c.KeyType} ({EtypeName(c.KeyType)}), session key {c.Key.Length} bytes");
+            Console.WriteLine($"      flags    : 0x{BytesToHex(c.Flags)} [{DescribeTicketFlags(c.Flags)}]");
+            Console.WriteLine($"      authtime : {c.AuthTime:yyyy-MM-dd HH:mm:ss}Z   starttime: {c.StartTime:yyyy-MM-dd HH:mm:ss}Z");
+            Console.WriteLine($"      endtime  : {c.EndTime:yyyy-MM-dd HH:mm:ss}Z   renew-till: {c.RenewTill:yyyy-MM-dd HH:mm:ss}Z");
+            Console.WriteLine($"      ticket   : {c.Ticket.Length} bytes (DER)");
+        }
+
+        return 0;
+    }
+
+    case "ticket-converter":
+    {
+        // ticketConverter.py: convert a .kirbi (KRB-CRED DER, mimikatz/Rubeus) to an MIT .ccache
+        // (impacket -k / KRB5CCNAME) and vice versa. Direction is auto-detected from the input's
+        // first byte (0x76 kirbi, 0x05 ccache). Offline, no network, no credentials.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: ticket-converter <input.kirbi|input.ccache> <output>");
+            return 2;
+        }
+
+        byte[] input = File.ReadAllBytes(args[1]);
+        byte[] output;
+        if (KrbCred.IsKirbi(input))
+        {
+            IReadOnlyList<CcacheCredential> creds = KrbCred.Parse(input);
+            if (creds.Count == 0)
+            {
+                Console.Error.WriteLine("kirbi had no credentials.");
+                return 1;
+            }
+
+            output = CCache.Build(creds[0].ClientName, creds[0].ClientRealm, creds);
+            Console.WriteLine($"[*] kirbi -> ccache: {creds.Count} credential(s), default principal {creds[0].ClientName}@{creds[0].ClientRealm}");
+        }
+        else if (KrbCred.IsCcache(input))
+        {
+            IReadOnlyList<CcacheCredential> creds = CCache.Parse(input).Credentials;
+            if (creds.Count == 0)
+            {
+                Console.Error.WriteLine("ccache had no (non-config) credentials.");
+                return 1;
+            }
+
+            output = KrbCred.Build(creds);
+            Console.WriteLine($"[*] ccache -> kirbi: {creds.Count} credential(s)");
+        }
+        else
+        {
+            Console.Error.WriteLine($"unknown input format (first byte 0x{(input.Length > 0 ? input[0] : 0):X2}); expected ccache (0x05) or kirbi (0x76).");
+            return 1;
+        }
+
+        File.WriteAllBytes(args[2], output);
+        Console.WriteLine($"[+] wrote {output.Length} bytes to {args[2]}");
+        return 0;
+    }
+
     case "getpac":
         return GetPac.Run(args);
 
@@ -5219,6 +5312,57 @@ static void HttpNtlmVictim(string host, int port, string domain, string user, st
     DotNetPacket.Protocols.Ntlm.NtlmAuthResult auth = ntlm.CreateAuthenticate(type2, domain, user, password);
     Get("NTLM " + Convert.ToBase64String(auth.Message));
     ReadResponse();                                            // 200 / 401
+}
+
+// --- ticket helpers (describe-ticket) -----------------------------------------------------------
+
+// Kerberos encryption-type number -> name (RFC 3961/3962/4757 registry subset).
+static string EtypeName(int etype) => etype switch
+{
+    1 => "des-cbc-crc",
+    3 => "des-cbc-md5",
+    16 => "des3-cbc-sha1",
+    17 => "aes128-cts-hmac-sha1-96",
+    18 => "aes256-cts-hmac-sha1-96",
+    23 => "rc4-hmac",
+    24 => "rc4-hmac-exp",
+    _ => "unknown",
+};
+
+static string BytesToHex(byte[] b) => Convert.ToHexString(b).ToLowerInvariant();
+
+// Decode the common RFC 4120 ticket-flag bits from the 4-byte big-endian flag word.
+static string DescribeTicketFlags(byte[] flags)
+{
+    if (flags.Length < 4)
+    {
+        return "(none)";
+    }
+
+    uint v = ((uint)flags[0] << 24) | ((uint)flags[1] << 16) | ((uint)flags[2] << 8) | flags[3];
+    var names = new List<string>();
+    void Bit(int msbIndex, string name)
+    {
+        if ((v & (1u << (31 - msbIndex))) != 0)
+        {
+            names.Add(name);
+        }
+    }
+
+    Bit(1, "forwardable");
+    Bit(2, "forwarded");
+    Bit(3, "proxiable");
+    Bit(4, "proxy");
+    Bit(5, "may-postdate");
+    Bit(6, "postdated");
+    Bit(8, "renewable");
+    Bit(9, "initial");
+    Bit(10, "pre-authent");
+    Bit(11, "hw-authent");
+    Bit(12, "transited-policy-checked");
+    Bit(13, "ok-as-delegate");
+    Bit(14, "enc-pa-rep");
+    return names.Count == 0 ? "(none)" : string.Join(",", names);
 }
 
 // Top-level listing (no-arg / `help` / default-error path). The command catalogue,

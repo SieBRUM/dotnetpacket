@@ -1943,3 +1943,19 @@ captures here (what differs, why, and whether it is detection-relevant).
   Validated live against the lab DC: `rpcmap 127.0.0.1 135` lists epm+mgmt registered and reports
   2/10 directly bindable (epm, mgmt ACK; the other eight provider-rejected), which is the correct
   endpoint-mapper behaviour.
+- **2026-12-18 — ported `describe-ticket` + `ticket-converter` (impacket describeTicket.py /
+  ticketConverter.py) + a KRB-CRED (kirbi) codec.** New `src/DotNetPacket.Protocols.Krb5/KrbCred.cs`
+  reads and writes the Kerberos KRB-CRED message (RFC 4120 5.8.1 — the DER a .kirbi file holds:
+  tickets[2] + a cleartext EncKrbCredPart whose KrbCredInfo carries key/principals/flags/times) and
+  maps it to/from our CcacheCredential model. Two offline, file-only commands: `describe-ticket
+  <file>` auto-detects ccache (0x05) vs kirbi (0x76) and prints each credential (principals, etype
+  name, ticket flags decoded from the 4-byte word, validity window, key/ticket sizes); `ticket-converter
+  <in> <out>` converts kirbi<->ccache (direction auto-detected). This is file-format interop with the
+  mimikatz/Rubeus/impacket toolchain, not network traffic, so the divergent-wire mandate does not apply;
+  the correctness property is byte-exact round-tripping. Four offline tests (kirbi app-tag, full-field
+  round trip, ccache->kirbi->ccache preserves ticket+key byte-for-byte, multi-credential index pairing);
+  365 tests pass. Live-validated interop both directions against impacket v0.13.1: our ccache->kirbi is
+  read by impacket's ticketConverter.py and the resulting ccache re-read by us matches
+  (Administrator@LAB.LOCAL TGT, etype 18, flags 0x50e10000, ticket 1244 B); impacket's ccache->kirbi is
+  read by us; the Ticket DER survives both round trips byte-for-byte (verified by extracting the ticket
+  with impacket and comparing). describe-ticket on a real lab TGT ccache prints the expected fields.
