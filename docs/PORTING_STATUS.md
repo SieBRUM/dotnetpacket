@@ -1873,3 +1873,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   pins the constant and asserts 20370913024805Z lands in both till and rtime. 357 tests pass. Validated
   live against the Samba KDC: kerb-tgt returns an AES-256 TGT, get-userspns completes. See
   docs/WIRE_DIFF.md (2026-12-18, AS-REQ/TGS-REQ till+rtime note).
+- **2026-12-18 — Kerberos TGS-REQ req-body etype → Windows AES-first list [18,17,23] (normal path).**
+  The TGS-REQ etype [8] offer on the normal service-ticket path now carries the Windows AES-first list
+  [18,17,23] (AES-256, AES-128, RC4) instead of a single etype. impacket sends an RC4-first legacy list
+  ([23,16,3,cipher]); we used to send one etype (the TGT session key's) — a too-minimal tool tell, odd
+  against both. Kerberoast (GetUserSPNs) still passes serviceEtype=RC4 to force a single roastable RC4
+  ticket — that intended tell is preserved; only GetServiceTicket and the -k AP-REQ ticket path offer
+  the list. Changed EncodeKdcReqBody to take an int[] etype list; Build picks [serviceEtype] when
+  serviceEtype is set, else Krb5Constants.DefaultEtypes. The TGS-REP enc-part is decrypted with the TGT
+  session key (usage 8), independent of the req-body etype, so replies stay decryptable; the -k path
+  reads the returned ticket's own etype, so an AES-256 service ticket signs correctly. TgsReqFixed
+  known-bytes vector updated (etype [8] tail a80b3009020112020111020117); a new decode test asserts the
+  normal path offers [18,17,23] and Kerberoast offers [23]. 358 tests pass. Validated live: dcsync-k
+  obtained an etype-18 service ticket for host/vm.lab.local and replicated krbtgt secrets. See
+  docs/WIRE_DIFF.md (2026-12-18, TGS-REQ req-body etype note).

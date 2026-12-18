@@ -587,6 +587,36 @@ roast path.
   `rtime` of a built AS-REQ. 357 tests pass. Validated live: `kerb-tgt` still returns an AES-256 TGT and
   `get-userspns` completes against the Samba KDC.
 
+### TGS-REQ req-body etype — single-etype tool tell vs the Windows AES-first list — 2026-12-18
+
+The TGS-REQ req-body `etype` [8] is the client's offered cipher list for the *service* ticket. A real
+Windows client offers the AES-first list **`[18, 17, 23]`** (AES-256, AES-128, RC4) and lets the KDC
+pick the strongest the service account supports. impacket offers an RC4-first *legacy* list
+(`[23, 16, 3, cipher.enctype]` — RC4, DES3, DES, then the TGT cipher). DotNetPacket used to send a
+**single** etype (the TGT session key's), which is a third, too-minimal shape — a tool tell, since no
+real client narrows the offer to one cipher on a normal request.
+
+| TGS-REQ etype [8] | DotNetPacket now | was | stock impacket | Windows |
+| --- | --- | --- | --- | --- |
+| normal service ticket | **`[18, 17, 23]`** | single etype (TGT's) | `[23, 16, 3, cipher]` (RC4-first) | `[18, 17, 23]` |
+| Kerberoast | `[23]` (forced single RC4) | `[23]` | `[23]` | n/a (attack-only) |
+
+- **Kerberoast is deliberately preserved.** `GetUserSPNs`/Kerberoast passes `serviceEtype = RC4 (23)`
+  to force a single RC4 service ticket whose enc-part (encrypted with the target account's RC4 key) is
+  crackable — that forced single etype is the intended Kerberoast signal and is unchanged. Only the
+  *normal* service-ticket path (GetServiceTicket, and the `-k` AP-REQ ticket) now offers the list.
+- **Why it is safe.** The TGS-REP enc-part is decrypted with the *TGT* session key (key usage 8),
+  independent of the req-body etype, so the reply is always decryptable. The returned service-session
+  key etype is whatever the KDC picks from our offer; the `-k` AP-REQ / SMB-signing path already reads
+  the ticket's own etype, so an AES-256 service ticket (what the lab DC returns) signs correctly.
+- **Impacket source:** `impacket/krb5/kerberosv5.py` `getKerberosTGS` — the RC4-first `etype` list.
+- **DotNetPacket source:** `TgsReq.Build` (normal → `Krb5Constants.DefaultEtypes` = `[18,17,23]`;
+  Kerberoast → single `serviceEtype`).
+- **Tests:** `TgsReqFixed` updated (etype [8] tail `a80b3009020112020111020117`); a new decode test
+  asserts the normal path offers `[18,17,23]` and Kerberoast offers `[23]`. 358 tests pass. Validated
+  live: `dcsync-k` obtained an **etype-18** service ticket for `host/vm.lab.local` and replicated the
+  krbtgt secrets, so the AES-first offer + the `-k` consumption path both work against the Samba KDC.
+
 ### Sealed Kerberos LDAP (`-k` for the LDAP tools) — 2026-11-16
 
 Extends `-k` to the LDAP half of the tool (GetADUsers, GetADComputers, findDelegation, …). Capture:

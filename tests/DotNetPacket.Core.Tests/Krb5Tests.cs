@@ -223,15 +223,17 @@ public class Krb5Tests
     // Deterministic TGS-REQ (fixed TGT session key / ticket stub / nonce / timestamps / confounder).
     // Includes the RFC-mandated authenticator checksum over the req-body (key usage 6) that the
     // Heimdal/Samba KDC requires — the lab KDC accepted this exact request shape and returned a TGS.
+    // req-body etype [8] is the Windows AES-first list [18,17,23] (tail a80b3009020112020111020117),
+    // not a single etype — see WindowsTgsEtypeList_OnTheNormalPath for the decoded assertion.
     private const string TgsReqFixed =
-        "6c82013b30820137a103020105a20302010ca381c43081c13081bea103020101a281b60481b36e81b030" +
-        "81ada003020105a10302010ea20703050000000000a3056103020105a4819030818da003020117a28185" +
-        "048182a3066ba176959f9bcddf3730cc85a77fddd346fd5679c107a19ea159cca6aa110b0eaccc6c3526" +
-        "4374fa83befdb260cc240cb9474f6653be1869d2013e808bdbe3f09b9f2d284acf700712332e4c1aa841" +
-        "d6996fad23f7df65b04b8827db4f81563a1a95a944566096b45e67e6c013454b819ea6b4e6c1c0a6de35" +
-        "860880a3d3a46ea4643062a00703050040810010a20b1b094c41422e4c4f43414ca3283026a003020102" +
-        "a11f301d1b084d5353514c5376631b1164622e6c61622e6c6f63616c3a31343333a511180f3230323631" +
-        "3130373039303030305aa706020422446688a8053003020117";
+        "6c8201413082013da103020105a20302010ca381c43081c13081bea103020101a281b60481b36e81b03081ada0" +
+        "03020105a10302010ea20703050000000000a3056103020105a4819030818da003020117a2818504818243d534" +
+        "727e88c18fed3e035df43defee5f55341268ca37264be9c1d3e0d3020008c41b7856b7537e63de3596029e9d47" +
+        "749feebdba325f6b8c547c91984d535f66ff7daca5da1ee1e8c8a07cf75661101e463c0362efa2f43f5f4c6e16" +
+        "be40cf3c2c857c94a49e0af59d5b7c924f81fb43449006c667e8c85afe3890b5aeeede369ea46a3068a0070305" +
+        "0040810010a20b1b094c41422e4c4f43414ca3283026a003020102a11f301d1b084d5353514c5376631b116462" +
+        "2e6c61622e6c6f63616c3a31343333a511180f32303236313130373039303030305aa706020422446688a80b30" +
+        "09020112020111020117";
 
     [Fact]
     public void TgsReq_Build_ReproducesTheWireBytes()
@@ -248,6 +250,48 @@ public class Krb5Tests
             usec: 654321, authConfounder: new byte[] { 0, 1, 2, 3, 4, 5, 6, 7 });
 
         Assert.Equal(TgsReqFixed, Convert.ToHexString(req).ToLowerInvariant());
+    }
+
+    [Fact]
+    public void TgsReq_NormalPath_OffersWindowsAesFirstEtypeList_Kerberoast_ForcesSingleRc4()
+    {
+        var tgt = new Tgt(
+            Ticket: Convert.FromHexString("6103020105"), SessionKeyEtype: 23,
+            SessionKey: Convert.FromHexString("00112233445566778899aabbccddeeff"),
+            EndTime: null, Realm: "LAB.LOCAL", User: "Administrator", ServiceName: "krbtgt/LAB.LOCAL");
+        DateTimeOffset till = new(2026, 11, 7, 9, 0, 0, TimeSpan.Zero);
+        DateTimeOffset now = new(2026, 11, 6, 9, 0, 0, TimeSpan.Zero);
+
+        // Normal service-ticket request: the Windows AES-first list [18,17,23], not a single etype —
+        // diverges from impacket's RC4-first legacy list and from our old single-etype tool tell.
+        byte[] normal = TgsReq.Build(tgt, "cifs/vm.lab.local", 0x22446688u, till, now, 654321, new byte[8]);
+        Assert.Equal(new[] { 18, 17, 23 }, DecodeTgsReqEtypes(normal));
+
+        // Kerberoast forces a single RC4 (23) ticket — the intended roastable tell — unchanged.
+        byte[] roast = TgsReq.Build(tgt, "MSSQLSvc/db.lab.local:1433", 0x22446688u, till, now, 654321,
+            new byte[8], serviceEtype: Krb5Constants.Rc4Hmac);
+        Assert.Equal(new[] { 23 }, DecodeTgsReqEtypes(roast));
+    }
+
+    // Decodes a TGS-REQ far enough to read the req-body [4] etype [8] list. Context tags are EXPLICIT.
+    private static int[] DecodeTgsReqEtypes(byte[] req)
+    {
+        static Asn1Tag Ctx(int n) => new(TagClass.ContextSpecific, n, isConstructed: true);
+        var outer = new AsnReader(req, AsnEncodingRules.DER);
+        AsnReader tgsReq = outer.ReadSequence(new Asn1Tag(TagClass.Application, 12)).ReadSequence();
+        tgsReq.ReadSequence(Ctx(1)); // pvno
+        tgsReq.ReadSequence(Ctx(2)); // msg-type
+        tgsReq.ReadSequence(Ctx(3)); // padata
+        AsnReader body = tgsReq.ReadSequence(Ctx(4)).ReadSequence(); // req-body [4]
+        body.ReadEncodedValue(); // kdc-options [0]
+        body.ReadEncodedValue(); // realm [2]
+        body.ReadEncodedValue(); // sname [3]
+        body.ReadEncodedValue(); // till [5]
+        body.ReadEncodedValue(); // nonce [7]
+        AsnReader etypeSeq = body.ReadSequence(Ctx(8)).ReadSequence();
+        var etypes = new List<int>();
+        while (etypeSeq.HasData) etypes.Add((int)etypeSeq.ReadInteger());
+        return etypes.ToArray();
     }
 
     // Verbatim TGS-REP captured from the lab KDC (kerberoast of svcroast / MSSQLSvc). The

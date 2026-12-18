@@ -22,13 +22,18 @@ public static class TgsReq
     {
         string[] snameComponents = spn.Split('/');
 
-        // The authenticator (and its req-body checksum) use the TGT session key's etype. The service
-        // ticket is requested for serviceEtype — null means "same as the TGT" (so an AES TGT yields an
-        // AES service session key for -k); Kerberoast passes RC4 (23) to force a roastable RC4 ticket.
-        int reqEtype = serviceEtype ?? tgt.SessionKeyEtype;
+        // req-body etype [8]: what we ask the KDC to encrypt the service ticket under. A real Windows
+        // client offers the AES-first list [18,17,23] (Krb5Constants.DefaultEtypes) and lets the KDC pick
+        // the strongest the service account supports; impacket sends an RC4-first legacy list
+        // ([23,16,3,...]) and DotNetPacket used to send a single etype — a too-minimal tool tell, odd
+        // against both. We now send the Windows list on the normal path. Kerberoast passes serviceEtype
+        // = RC4 (23) to force a single roastable RC4 ticket — that forced single etype is the intended
+        // Kerberoast tell and is preserved. The authenticator + its req-body checksum still use the TGT
+        // session key's etype (BuildAuthenticator), independent of this list. See docs/WIRE_DIFF.md.
+        int[] reqEtypes = serviceEtype is int se ? new[] { se } : Krb5Constants.DefaultEtypes;
 
         // Encode the bare KDC-REQ-BODY first; its checksum goes into the authenticator (usage 6).
-        byte[] reqBody = EncodeKdcReqBody(tgt.Realm, snameComponents, till, nonce, reqEtype);
+        byte[] reqBody = EncodeKdcReqBody(tgt.Realm, snameComponents, till, nonce, reqEtypes);
         byte[] apReq = BuildPaTgsReqApReq(tgt, now, usec, authConfounder, reqBody);
 
         var w = new AsnWriter(AsnEncodingRules.DER);
@@ -53,7 +58,7 @@ public static class TgsReq
     }
 
     // KDC-REQ-BODY ::= SEQUENCE { kdc-options[0], realm[2], sname[3], till[5], nonce[7], etype[8] }
-    private static byte[] EncodeKdcReqBody(string realm, string[] snameComponents, DateTimeOffset till, uint nonce, int etype)
+    private static byte[] EncodeKdcReqBody(string realm, string[] snameComponents, DateTimeOffset till, uint nonce, int[] etypes)
     {
         var w = new AsnWriter(AsnEncodingRules.DER);
         using (w.PushSequence())
@@ -63,10 +68,10 @@ public static class TgsReq
             using (w.PushSequence(Ctx(3))) WriteSrvName(w, snameComponents);              // sname [3]
             using (w.PushSequence(Ctx(5))) w.WriteGeneralizedTime(till, omitFractionalSeconds: true); // till [5]
             using (w.PushSequence(Ctx(7))) w.WriteInteger(nonce);                         // nonce [7]
-            using (w.PushSequence(Ctx(8)))                                                // etype [8]
+            using (w.PushSequence(Ctx(8)))                                                // etype [8] SEQUENCE OF
             using (w.PushSequence())
             {
-                w.WriteInteger(etype);
+                foreach (int etype in etypes) w.WriteInteger(etype);
             }
         }
 
