@@ -1978,3 +1978,21 @@ captures here (what differs, why, and whether it is detection-relevant).
   against the lab DC (3 users, 1 computer VM$, 12 groups, 5 aliases; Domain Admins -> Administrator;
   Administrator in 5 groups); machine-role prints "Primary Domain Controller / LAB / lab.local /
   lab.local / FED49C90-..." matching machine_role.py exactly.
+- **2026-12-18 — DCOM marshalling substrate (Layer A of the WMI/DCOM stack).** New project
+  src/DotNetPacket.Protocols.Dcom (port of impacket dcerpc.v5.dcomrt), the foundation under wmiexec /
+  wmiquery / dcomexec. Structures: DcomConstants (activation/ORPC IIDs + property CLSIDs, OBJREF flags,
+  the MEOW signature, COMVERSION 5.7, auth levels, the 0xFA activation-property pad); ComVersion;
+  ORPCTHIS (32 B, flags=1 on activation / 0 on ORPC, per-call causality GUID, **NULL extensions
+  pointer** — the realistic no-extensions value a modern client sends) and ORPCTHAT (8 B); STDOBJREF
+  (OXID/OID/IPID triple, 40 B); STRINGBINDING / SECURITYBINDING; DUALSTRINGARRAY (the paired
+  binding lists, split at wSecurityOffset, each section zero-word terminated); MInterfacePointer
+  (ulCntData + abData); OBJREF with STANDARD/HANDLER/CUSTOM/EXTENDED variant dispatch. 11 tests (387
+  total): the STRINGBINDING/SECURITYBINDING byte fragments are asserted against stock impacket
+  (dcomrt.STRINGBINDING / SECURITYBINDING getData() — `0700…5d000000` / `0900ffff…0000`); the
+  composite DUALSTRINGARRAY inner layout follows [MS-DCOM] 2.2.19.1; OBJREF/STDOBJREF/MInterfacePointer
+  and the ORPC headers round-trip. **Live exec and full wire validation are Windows-target-pending:**
+  the Samba AD DC in the lab does not serve IObjectExporter on TCP/135 (bind returns
+  abstract_syntax_not_supported) and implements no IWbemServices/WMI, so the DCOM/WMI exec family is a
+  faithful structural port (spec + impacket-source cited; round-trip + stable-byte tests) whose live
+  path is the third column to be captured against a Windows host. The DCERPC bind underneath already
+  carries our Windows 3-context shape, so even the activation/ORPC binds diverge from impacket.

@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\DotNetPacket.Protocols.Tds\DotNetPacket.Protocols.Tds.csproj" />
     <ProjectReference Include="..\..\src\DotNetPacket.Protocols.Http\DotNetPacket.Protocols.Http.csproj" />
     <ProjectReference Include="..\..\src\DotNetPacket.Examples\DotNetPacket.Examples.csproj" />
+    <ProjectReference Include="..\..\src\DotNetPacket.Protocols.Dcom\DotNetPacket.Protocols.Dcom.csproj" />
   </ItemGroup>
 
 </Project>

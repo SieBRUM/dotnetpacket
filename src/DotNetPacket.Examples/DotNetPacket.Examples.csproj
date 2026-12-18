@@ -20,6 +20,7 @@
     <ProjectReference Include="..\DotNetPacket.Protocols.Krb5\DotNetPacket.Protocols.Krb5.csproj" />
     <ProjectReference Include="..\DotNetPacket.Protocols.Tds\DotNetPacket.Protocols.Tds.csproj" />
     <ProjectReference Include="..\DotNetPacket.Protocols.Http\DotNetPacket.Protocols.Http.csproj" />
+    <ProjectReference Include="..\DotNetPacket.Protocols.Dcom\DotNetPacket.Protocols.Dcom.csproj" />
   </ItemGroup>
 
 </Project>

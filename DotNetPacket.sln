@@ -30,6 +30,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DotNetPacket.Protocols.Tds"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DotNetPacket.Protocols.Http", "src\DotNetPacket.Protocols.Http\DotNetPacket.Protocols.Http.csproj", "{E0089039-6FCA-4FF3-9055-E36A30A2813C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DotNetPacket.Protocols.Dcom", "src\DotNetPacket.Protocols.Dcom\DotNetPacket.Protocols.Dcom.csproj", "{C26B0724-666B-4506-9E9B-760BF110CD15}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -88,6 +90,10 @@ Global
 		{E0089039-6FCA-4FF3-9055-E36A30A2813C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{E0089039-6FCA-4FF3-9055-E36A30A2813C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{E0089039-6FCA-4FF3-9055-E36A30A2813C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C26B0724-666B-4506-9E9B-760BF110CD15}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C26B0724-666B-4506-9E9B-760BF110CD15}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C26B0724-666B-4506-9E9B-760BF110CD15}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C26B0724-666B-4506-9E9B-760BF110CD15}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -99,5 +105,6 @@ Global
 		{666F31AD-7323-4B8E-9365-FEBEE32917C8} = {F4D542F1-A344-405D-A2E7-B863D7D5F3D1}
 		{7C7C4364-53B2-4744-AF77-BD4479D1F64A} = {F4D542F1-A344-405D-A2E7-B863D7D5F3D1}
 		{E0089039-6FCA-4FF3-9055-E36A30A2813C} = {F4D542F1-A344-405D-A2E7-B863D7D5F3D1}
+		{C26B0724-666B-4506-9E9B-760BF110CD15} = {F4D542F1-A344-405D-A2E7-B863D7D5F3D1}
 	EndGlobalSection
 EndGlobal

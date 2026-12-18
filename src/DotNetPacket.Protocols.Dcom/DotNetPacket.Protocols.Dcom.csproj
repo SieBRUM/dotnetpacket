@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <Description>MS-DCOM activation + ORPC substrate and MS-WMI (DotNetPacket impacket port: wmiexec / wmiquery / dcomexec).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DotNetPacket.Core\DotNetPacket.Core.csproj" />
+    <ProjectReference Include="..\DotNetPacket.Protocols.Dcerpc\DotNetPacket.Protocols.Dcerpc.csproj" />
+  </ItemGroup>
+
+</Project>
