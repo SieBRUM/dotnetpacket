@@ -441,6 +441,45 @@ public sealed class LdapConnection : IDisposable
     }
 
     /// <summary>
+    /// The directory's default naming context (the domain DN), as discovered by
+    /// <see cref="ProbeDefaultNamingContext"/>. Null until that probe runs, or if the server returns none.
+    /// </summary>
+    public string? DefaultNamingContext { get; private set; }
+
+    /// <summary>
+    /// Issues the RootDSE discovery query a real Windows LDAP client sends right after a serverless
+    /// bind and before it enumerates: a base-scoped search (<c>baseObject = ""</c>,
+    /// <c>scope = baseObject</c>, <c>filter = (objectClass=*)</c>) requesting the operational attribute
+    /// <c>defaultNamingContext</c> (MS-ADTS 3.1.1.3.2.1). Returns the discovered domain DN (also cached in
+    /// <see cref="DefaultNamingContext"/>), or null if the server supplied none.
+    /// <para>
+    /// impacket's recon examples never send this probe — they derive the base DN from the supplied
+    /// domain string — so emitting it is a deliberate divergence toward real-client behaviour, matching
+    /// Windows. See docs/WIRE_DIFF.md.
+    /// </para>
+    /// </summary>
+    public string? ProbeDefaultNamingContext()
+    {
+        IReadOnlyList<SearchEntry> entries = Search(
+            baseObject: string.Empty,
+            filter: LdapFilter.PresentOf("objectClass"),
+            attributes: new[] { "defaultNamingContext" },
+            scope: LdapSearchScope.BaseObject);
+
+        foreach (SearchEntry e in entries)
+        {
+            string dn = e.Get("defaultNamingContext");
+            if (!string.IsNullOrEmpty(dn))
+            {
+                DefaultNamingContext = dn;
+                return dn;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Reads SearchResultEntry messages into <paramref name="entries"/> until the SearchResultDone,
     /// and returns the paged-results cookie from the Done message's controls (empty when none / unpaged).
     /// </summary>
@@ -562,8 +601,16 @@ public sealed class LdapConnection : IDisposable
     /// LDAP_SERVER_SD_FLAGS control (OID 1.2.840.113556.1.4.801, when <paramref name="sdFlags"/> is
     /// non-zero; criticality defaulted FALSE, matching ldap3's <c>security_descriptor_control</c>) and
     /// the simple paged-results control (OID 1.2.840.113556.1.4.319, when <paramref name="pageSize"/> is
-    /// non-zero; criticality TRUE, as impacket sends it). No-op when neither applies. Must be called
-    /// inside the LDAPMessage SEQUENCE, after the protocolOp.
+    /// non-zero; criticality TRUE). No-op when neither applies. Must be called inside the LDAPMessage
+    /// SEQUENCE, after the protocolOp.
+    ///
+    /// Note on the paged-results criticality: impacket does NOT send it TRUE — ldap3's
+    /// <c>SimplePagedResultsControl</c> leaves criticality unset and the Control type defaults it to
+    /// FALSE (ldapasn1.py), and GetADUsers.py pages with no criticality. We send TRUE, which is the
+    /// stricter, Windows-leaning posture (an AD client that depends on paging generally marks it
+    /// critical) and already diverges from impacket. The exact criticality a given Windows client sends
+    /// is capture-dependent, so this is pinned as a deliberate choice, not asserted as byte-identical to
+    /// a real client.
     /// </summary>
     private static void WriteControls(AsnWriter w, int sdFlags, int pageSize, byte[]? pagedCookie)
     {

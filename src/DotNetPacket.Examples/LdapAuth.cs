@@ -51,6 +51,27 @@ internal static class LdapAuth
             bind = ldap.NtlmBind(user, password, domainFqdn);
         }
 
+        // After a successful bind, a real Windows LDAP client issues a RootDSE query for
+        // defaultNamingContext to discover the domain DN before it enumerates (MS-ADTS 3.1.1.3.2.1).
+        // impacket's recon examples never send this probe. Emit it too (observable + divergent); it
+        // rides the bound/sealed channel like every other search. Best-effort: a failure here must not
+        // break the command — the callers derive their search base from the supplied domain regardless.
+        if (bind.Success)
+        {
+            try
+            {
+                string? dn = ldap.ProbeDefaultNamingContext();
+                if (dn is not null)
+                {
+                    Console.Error.WriteLine($"[ldap] RootDSE defaultNamingContext = {dn}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[ldap] RootDSE probe skipped: {ex.Message}");
+            }
+        }
+
         return ldap;
     }
 

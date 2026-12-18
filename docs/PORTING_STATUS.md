@@ -1887,3 +1887,18 @@ captures here (what differs, why, and whether it is detection-relevant).
   normal path offers [18,17,23] and Kerberoast offers [23]. 358 tests pass. Validated live: dcsync-k
   obtained an etype-18 service ticket for host/vm.lab.local and replicated krbtgt secrets. See
   docs/WIRE_DIFF.md (2026-12-18, TGS-REQ req-body etype note).
+- **2026-12-18 — LDAP RootDSE defaultNamingContext discovery probe before enumerating.** A real Windows
+  LDAP client, bound serverless, issues a RootDSE query (baseObject "", scope baseObject(0), filter
+  (objectClass=*), attr defaultNamingContext) to discover the domain DN before enumerating (MS-ADTS
+  3.1.1.3.2.1); impacket's recon examples never do — they derive the base DN locally from the domain
+  string. Added LdapConnection.ProbeDefaultNamingContext() (caches the DN on DefaultNamingContext) and
+  fired it once from LdapAuth.ConnectAndBind after a successful bind, so every LDAP recon command
+  (get-adusers/get-adcomputers/find-delegation/get-laps/badsuccessor) now emits the probe on the
+  bound/sealed channel (message id 1) before the enumeration (id 2). Best-effort: a probe failure is
+  logged and the command continues on the domain-derived base DN. Shipped the minimal single-attribute
+  form; the fuller Windows attribute set is capture-deferred. Also fixed a false comment in
+  WriteControls (impacket defaults the paged-results criticality FALSE, we send TRUE — we already
+  diverge; value is capture-deferred). A known-bytes test pins the probe's SearchRequest
+  (303b020101633604000a01000a0100020100020100010100870b...); 359 tests pass. Validated live: get-adusers
+  all prints defaultNamingContext = DC=lab,DC=local from the sealed probe, then returns the accounts.
+  See docs/WIRE_DIFF.md (2026-12-18, LDAP RootDSE probe note).

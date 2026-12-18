@@ -53,6 +53,29 @@ public class LdapSearchTests
         Assert.Equal(SearchRequest, Convert.ToHexString(encoded).ToLowerInvariant());
     }
 
+    // The RootDSE discovery query a real Windows LDAP client sends right after a serverless bind
+    // (messageID 1, baseObject = "", scope = baseObject(0), filter (objectClass=*), one requested
+    // attribute defaultNamingContext). impacket's recon path never sends this. Hand-derived from
+    // RFC 4511 4.5.1 + the confirmed SearchRequest layout above: empty base (0400), scope 0 (0a0100),
+    // derefAliases 0 / sizeLimit 0 / timeLimit 0 / typesOnly false, present filter [7] "objectClass"
+    // (870b...), and a one-element attribute SEQUENCE for "defaultNamingContext".
+    private const string RootDseProbeRequest =
+        "303b020101633604000a01000a0100020100020100010100870b6f626a656374436c6173733016041464656661" +
+        "756c744e616d696e67436f6e74657874";
+
+    [Fact]
+    public void EncodeSearchRequest_RootDseDefaultNamingContextProbe_ReproducesTheWireBytes()
+    {
+        byte[] encoded = LdapConnection.EncodeSearchRequest(
+            messageId: 1,
+            baseObject: string.Empty,
+            filter: LdapFilter.PresentOf("objectClass"),
+            attributes: new[] { "defaultNamingContext" },
+            scope: LdapSearchScope.BaseObject);
+
+        Assert.Equal(RootDseProbeRequest, Convert.ToHexString(encoded).ToLowerInvariant());
+    }
+
     // The exact SearchRequest LDAPMessages (messageID 2) the GetADUsers port put on the wire,
     // both accepted by the lab DC (searchResDone resultCode 0). Attributes for both:
     // sAMAccountName / pwdLastSet / mail / lastLogon.

@@ -1196,6 +1196,44 @@ sign-and-seal bind**.
   `sasl buffer` dissection remains the third-column work.) Three `NtlmLdapSealer` unit tests pin the
   wrap layout, the sealed checksum, the mechListMIC reset-and-advance, and keystream-synced unwrap.
 
+### LDAP RootDSE `defaultNamingContext` discovery probe before enumerating — 2026-12-18
+
+A real Windows LDAP client, bound serverless (no explicit base DN), issues a RootDSE discovery query
+*before* it enumerates: a base-scoped search (`baseObject = ""`, `scope = baseObject(0)`,
+`filter = (objectClass=*)`) requesting the operational attribute `defaultNamingContext`, and uses the
+returned domain DN as its search base (MS-ADTS 3.1.1.3.2.1). impacket's recon examples never send this
+probe — GetADUsers/GetADComputers/findDelegation/GetLAPSPassword derive the base DN locally from the
+`domain` argument (`'dc=' + domain.replace('.', ',dc=')`) and go straight to the enumeration search.
+DotNetPacket did the same. It now emits the probe first.
+
+| LDAP session opening | DotNetPacket now | impacket recon | real Windows |
+| --- | --- | --- | --- |
+| first searchRequest after bind | **RootDSE `defaultNamingContext` probe** (base "", scope 0), then the enumeration | enumeration search straight away | RootDSE probe, then enumeration |
+
+- **Where:** `LdapConnection.ProbeDefaultNamingContext()` (base-scoped search, returns the DN and caches
+  it on `DefaultNamingContext`), fired once from `LdapAuth.ConnectAndBind` after a successful bind, so
+  every LDAP recon command carries it on the wire. It rides the bound/sealed channel like every other
+  search (message id 1, before the enumeration's id 2). Best-effort: a probe failure is logged and the
+  command continues on the domain-derived base DN, so results never depend on it.
+- **Why it is a clean divergence.** The query is standard RootDSE (RFC 4511 4.5.1 / MS-ADTS); only the
+  *presence of the probe in the recon flow* is the tell — Windows always does the serverless discovery,
+  impacket never does. The minimal single-attribute (`defaultNamingContext`) form is shipped; the fuller
+  attribute set a Windows client sometimes requests (other naming contexts, `dnsHostName`,
+  `supportedControl`, …) is capture-dependent and left for the third-column work.
+- **Impacket source:** the recon examples' local base-DN computation (e.g. `GetADUsers.py`,
+  `GetADComputers.py`) — no RootDSE search; RootDSE discovery appears only in the ntlmrelayx ldap3 path.
+- **DotNetPacket source:** `LdapConnection.ProbeDefaultNamingContext`, wired in `Examples/LdapAuth.cs`.
+- **Tests:** a known-bytes test pins the probe's exact SearchRequest
+  (`303b020101633604000a01000a0100020100020100010100870b…`); 359 tests pass. Validated live against the
+  Samba DC: `get-adusers all` prints `defaultNamingContext = DC=lab,DC=local` from the sealed probe, then
+  returns the accounts — the discovery query precedes enumeration exactly as on a Windows client.
+- **Related doc fix (same change):** the `WriteControls` XML-doc previously claimed the simple
+  paged-results control is sent "criticality TRUE, as impacket sends it." That is wrong — impacket
+  leaves the paged control's criticality **FALSE** (ldap3 default); DotNetPacket sends it **TRUE**
+  (the stricter, Windows-leaning posture), so we already diverge from impacket here. The exact
+  criticality a given Windows client sends is capture-dependent, so the value is pinned as a deliberate
+  choice, not asserted byte-identical; the comment now says so.
+
 ### SMB2 CLOSE flags + READ padding — 2026-12-18
 
 Two per-operation SMB2 request fields brought in line with a real Windows client:
