@@ -1,5 +1,6 @@
 using DotNetPacket.Core;
 using DotNetPacket.Protocols.Dcerpc;
+using DotNetPacket.Protocols.Dcom;
 using DotNetPacket.Protocols.Gpp;
 using DotNetPacket.Protocols.Krb5;
 using DotNetPacket.Protocols.Laps;
@@ -2371,6 +2372,49 @@ switch (args[0])
         foreach (DcerpcInterfaceId iface in ifaces)
         {
             Console.WriteLine($"  {iface}");
+        }
+
+        return 0;
+    }
+
+    case "dcom-ping":
+    {
+        // IObjectExporter::ServerAlive2 (MS-DCOM 3.1.2.5.1.6) over ncacn_ip_tcp (TCP/135): a DCOM
+        // liveness probe needing no authentication. Returns the server COMVERSION and its object-
+        // resolver (OR) string/security bindings. This is the DCOM substrate under wmiexec/wmiquery/
+        // dcomexec; a non-Windows target (e.g. the lab Samba DC) serves no IObjectExporter and the
+        // bind is rejected — the probe is still emitted on the wire for detection research.
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("usage: dcom-ping <host> [port=135]");
+            return 2;
+        }
+
+        string host = args[1];
+        int port = args.Length >= 3 ? int.Parse(args[2]) : 135;
+
+        try
+        {
+            var dcom = new DcomClient(host, port);
+            ServerAlive2Result alive = dcom.ServerAlive2();
+            Console.WriteLine($"DCOM ServerAlive2 on {host}:{port}:");
+            Console.WriteLine($"  Server COMVERSION: {alive.ServerVersion.MajorVersion}.{alive.ServerVersion.MinorVersion}");
+            Console.WriteLine($"  OR string bindings ({alive.OrBindings.StringBindings.Count}):");
+            foreach (StringBinding b in alive.OrBindings.StringBindings)
+            {
+                Console.WriteLine($"    [tower {b.TowerId}] {b.NetworkAddr}");
+            }
+
+            Console.WriteLine($"  OR security bindings ({alive.OrBindings.SecurityBindings.Count}):");
+            foreach (SecurityBinding s in alive.OrBindings.SecurityBindings)
+            {
+                Console.WriteLine($"    authnSvc {s.AuthnSvc} principal '{s.PrincipalName}'");
+            }
+        }
+        catch (DcomNotSupportedException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
         }
 
         return 0;

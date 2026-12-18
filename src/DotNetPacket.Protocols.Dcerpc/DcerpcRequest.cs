@@ -15,14 +15,33 @@ public sealed class DcerpcRequest
 
     public uint CallId { get; set; } = 1;
 
+    /// <summary>When set, the PDU carries PFC_OBJECT_UUID and this UUID (the ORPC object / IPID) is
+    /// inserted after the opnum — the object-present header a DCOM ORPC call uses.</summary>
+    public Guid? ObjectUuid { get; set; }
+
+    private byte PfcFlags => (byte)(ObjectUuid is null
+        ? (DcerpcPfcFlags.FirstFragment | DcerpcPfcFlags.LastFragment)
+        : (DcerpcPfcFlags.FirstFragment | DcerpcPfcFlags.LastFragment | DcerpcPfcFlags.ObjectUuid));
+
+    private int ObjectUuidLength => ObjectUuid is null ? 0 : 16;
+
+    private void WriteObjectUuid(ByteWriter w)
+    {
+        if (ObjectUuid is Guid g)
+        {
+            w.WriteBytes(g.ToByteArray());
+        }
+    }
+
     /// <summary>Serializes an unauthenticated REQUEST PDU.</summary>
     public byte[] Pack()
     {
         var header = new DcerpcHeader
         {
             PduType = (byte)DcerpcPduType.Request,
+            PfcFlags = PfcFlags,
             CallId = CallId,
-            FragLength = (ushort)(DcerpcHeader.Size + 8 + Stub.Length),
+            FragLength = (ushort)(DcerpcHeader.Size + 8 + ObjectUuidLength + Stub.Length),
         };
 
         var writer = new ByteWriter(ByteOrder.Little);
@@ -30,6 +49,7 @@ public sealed class DcerpcRequest
         writer.WriteUInt32((uint)Stub.Length); // alloc_hint
         writer.WriteUInt16(ContextId);
         writer.WriteUInt16(Opnum);
+        WriteObjectUuid(writer);
         writer.WriteBytes(Stub);
         return writer.ToArray();
     }
@@ -68,8 +88,9 @@ public sealed class DcerpcRequest
         var header = new DcerpcHeader
         {
             PduType = (byte)DcerpcPduType.Request,
+            PfcFlags = PfcFlags,
             CallId = CallId,
-            FragLength = (ushort)(DcerpcHeader.Size + 8 + plainData.Length + DcerpcSecTrailer.Size + sigSize),
+            FragLength = (ushort)(DcerpcHeader.Size + 8 + ObjectUuidLength + plainData.Length + DcerpcSecTrailer.Size + sigSize),
             AuthLength = (ushort)sigSize,
         };
 
@@ -78,6 +99,7 @@ public sealed class DcerpcRequest
         pre.WriteUInt32((uint)plainData.Length); // alloc_hint = stub + pad
         pre.WriteUInt16(ContextId);
         pre.WriteUInt16(Opnum);
+        WriteObjectUuid(pre);
         byte[] preBytes = pre.ToArray();
 
         // The signature covers the whole PDU except its own 16 bytes.
@@ -133,8 +155,9 @@ public sealed class DcerpcRequest
         var header = new DcerpcHeader
         {
             PduType = (byte)DcerpcPduType.Request,
+            PfcFlags = PfcFlags,
             CallId = CallId,
-            FragLength = (ushort)(DcerpcHeader.Size + 8 + body.Length + DcerpcSecTrailer.Size + signature.Length),
+            FragLength = (ushort)(DcerpcHeader.Size + 8 + ObjectUuidLength + body.Length + DcerpcSecTrailer.Size + signature.Length),
             AuthLength = (ushort)signature.Length,
         };
 
@@ -143,6 +166,7 @@ public sealed class DcerpcRequest
         writer.WriteUInt32((uint)plainData.Length); // alloc_hint = stub + pad
         writer.WriteUInt16(ContextId);
         writer.WriteUInt16(Opnum);
+        WriteObjectUuid(writer);
         writer.WriteBytes(body);
         writer.WriteBytes(trailerBytes);
         writer.WriteBytes(signature);

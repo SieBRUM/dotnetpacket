@@ -227,9 +227,16 @@ public sealed class DcerpcPipe
     /// PFC_LAST_FRAG); they are read and their stub bodies concatenated until the last fragment, with
     /// each fragment independently unsealed/verified (as the server sealed it).
     /// </summary>
-    public byte[] Call(ushort opnum, byte[] stub)
+    public byte[] Call(ushort opnum, byte[] stub) => Call(opnum, stub, null);
+
+    /// <summary>
+    /// As <see cref="Call(ushort, byte[])"/>, but with an ORPC object UUID: when
+    /// <paramref name="objectUuid"/> is set the REQUEST carries PFC_OBJECT_UUID and that UUID (the
+    /// target interface's IPID), as a DCOM ORPC call does.
+    /// </summary>
+    public byte[] Call(ushort opnum, byte[] stub, Guid? objectUuid)
     {
-        var request = new DcerpcRequest { Opnum = opnum, Stub = stub, CallId = _callId++ };
+        var request = new DcerpcRequest { Opnum = opnum, Stub = stub, CallId = _callId++, ObjectUuid = objectUuid };
         byte[] pdu = _kerberos is not null
             ? request.PackKerberos(_kerberos, _authLevel, _authContextId)
             : _security is null

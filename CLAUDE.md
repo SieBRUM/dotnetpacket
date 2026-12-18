@@ -282,6 +282,7 @@ dotnet run --project src/DotNetPacket.Examples -- get-st <target> <impersonate> 
 dotnet run --project src/DotNetPacket.Examples -- ldap-signing <lab-host> <domain> [port]   # CheckLDAPStatus: does the DC require LDAP signing
 dotnet run --project src/DotNetPacket.Examples -- rpc-dump-tcp <lab-host> [port]   # DCERPC over TCP (ncacn_ip_tcp)
 dotnet run --project src/DotNetPacket.Examples -- rpcmap <lab-host> [port=135]   # rpcmap: mgmt inq_if_ids + brute-bind scan of well-known interface UUIDs
+dotnet run --project src/DotNetPacket.Examples -- dcom-ping <host> [port=135]   # DCOM IObjectExporter::ServerAlive2 liveness probe (the wmiexec/wmiquery/dcomexec substrate; needs a Windows target)
 dotnet run --project src/DotNetPacket.Examples -- rpc-getarch <lab-host> [port]    # architecture via NDR64 two-context bind
 dotnet run --project src/DotNetPacket.Examples -- rpc-epm-map <lab-host> [interface] [port]  # endpoint mapper ept_map
 dotnet run --project src/DotNetPacket.Examples -- rpc-samr-tcp <target>  # ept_map -> sealed samr over TCP

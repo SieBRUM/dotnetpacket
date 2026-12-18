@@ -163,6 +163,158 @@ public static class ActivationProperties
         return w.ToArray();
     }
 
+    /// <summary>Parses a RemoteCreateInstance / RemoteGetClassObject response's <c>ppActProperties</c>
+    /// OBJREF_CUSTOM bytes into an <see cref="ActivationResult"/>. Walks ACTIVATION_BLOB -> CustomHeader
+    /// (for the pSizes split) -> PropsOutInfo (pSizes[0], the activated interface OBJREF) + ScmReplyInfo
+    /// (pSizes[1], the OXID/IPID/bindings). Mirrors impacket's reply processing.</summary>
+    public static ActivationResult ParseResponse(byte[] objrefCustom)
+    {
+        var r = new ByteReader(objrefCustom, ByteOrder.Little);
+        if (r.ReadUInt32() != DcomConstants.ObjRefSignature)
+        {
+            throw new InvalidDataException("activation response: bad OBJREF signature");
+        }
+
+        r.ReadUInt32();        // flags (CUSTOM)
+        r.ReadBytes(16);       // iid
+        r.ReadBytes(16);       // clsid
+        r.ReadUInt32();        // cbExtension
+        r.ReadUInt32();        // ObjectReferenceSize
+        int blobStart = r.Position;
+
+        // ACTIVATION_BLOB
+        r.ReadUInt32();        // dwSize
+        r.ReadUInt32();        // dwReserved
+        int customHeaderStart = r.Position;
+        uint headerSize = ParseCustomHeaderSizes(r, out int[] sizes);
+
+        // Property begins right after the CustomHeader (length = headerSize, from the blob start + 8).
+        int propertyStart = blobStart + 8 + (int)headerSize;
+        int propsOutStart = propertyStart;
+        int scmReplyStart = propertyStart + sizes[0];
+
+        ObjRef interfaceObjRef = ParsePropsOut(objrefCustom, propsOutStart);
+        (ulong oxid, Guid ipid, uint authnHint, ComVersion ver, DualStringArray bindings) =
+            ParseScmReply(objrefCustom, scmReplyStart);
+
+        _ = customHeaderStart;
+        return new ActivationResult
+        {
+            Oxid = oxid,
+            IpidRemUnknown = ipid,
+            AuthnHint = authnHint,
+            ServerVersion = ver,
+            OxidBindings = bindings,
+            InterfaceObjRef = interfaceObjRef,
+        };
+    }
+
+    private static uint ParseCustomHeaderSizes(ByteReader r, out int[] sizes)
+    {
+        uint objBufLen = TypeSerialization1.ReadPrefix(r);
+        int bodyStart = r.Position;
+        r.ReadUInt32();                 // totalSize
+        uint headerSize = r.ReadUInt32();
+        r.ReadUInt32();                 // dwReserved
+        r.ReadUInt32();                 // destCtx
+        uint cIfs = r.ReadUInt32();
+        r.ReadBytes(16);                // classInfoClsid
+        r.ReadUInt32();                 // pclsid referent
+        uint pSizesRef = r.ReadUInt32();
+        r.ReadUInt32();                 // pdwReserved
+        // deferred pclsid array
+        uint pclsidMax = r.ReadUInt32();
+        r.ReadBytes((int)pclsidMax * 16);
+        // deferred pSizes array
+        if (pSizesRef != 0)
+        {
+            uint pSizesMax = r.ReadUInt32();
+            sizes = new int[pSizesMax];
+            for (int i = 0; i < pSizesMax; i++)
+            {
+                sizes[i] = (int)r.ReadUInt32();
+            }
+        }
+        else
+        {
+            sizes = Array.Empty<int>();
+        }
+
+        _ = objBufLen;
+        _ = bodyStart;
+        _ = cIfs;
+        return headerSize;
+    }
+
+    private static (ulong, Guid, uint, ComVersion, DualStringArray) ParseScmReply(byte[] buffer, int start)
+    {
+        var r = new ByteReader(buffer, ByteOrder.Little) { Position = start };
+        TypeSerialization1.ReadPrefix(r);
+        r.ReadUInt32();                   // pdwReserved
+        r.ReadUInt32();                   // remoteReply referent
+        ulong oxid = r.ReadUInt64();
+        r.ReadUInt32();                   // pdsaOxidBindings referent
+        var ipid = new Guid(r.ReadBytes(16));
+        uint authnHint = r.ReadUInt32();
+        var ver = ComVersion.Parse(r);
+        // deferred DUALSTRINGARRAY: NDR conformant MaxCount then the struct.
+        var bindings = new DualStringArray();
+        if (r.Remaining >= 8)
+        {
+            r.ReadUInt32();               // MaxCount
+            bindings = DualStringArray.Parse(r);
+        }
+
+        return (oxid, ipid, authnHint, ver, bindings);
+    }
+
+    private static ObjRef ParsePropsOut(byte[] buffer, int start)
+    {
+        var r = new ByteReader(buffer, ByteOrder.Little) { Position = start };
+        TypeSerialization1.ReadPrefix(r);
+        uint cIfs = r.ReadUInt32();
+        uint piidRef = r.ReadUInt32();
+        uint phresultsRef = r.ReadUInt32();
+        uint ppIntfRef = r.ReadUInt32();
+        // deferred piid array
+        if (piidRef != 0)
+        {
+            uint max = r.ReadUInt32();
+            r.ReadBytes((int)max * 16);
+        }
+
+        // deferred phresults array
+        if (phresultsRef != 0)
+        {
+            uint max = r.ReadUInt32();
+            r.ReadBytes((int)max * 4);
+        }
+
+        // deferred ppIntfData array: MaxCount, then each element is an inline MInterfacePointer
+        // {conformant abData MaxCount, ulCntData, abData}.
+        if (ppIntfRef == 0)
+        {
+            return new ObjRef();
+        }
+
+        uint arrayMax = r.ReadUInt32();
+        _ = cIfs;
+        for (int i = 0; i < arrayMax; i++)
+        {
+            uint abMaxCount = r.ReadUInt32(); // conformant size of abData
+            uint ulCntData = r.ReadUInt32();
+            byte[] abData = r.ReadBytes((int)ulCntData);
+            if (i == 0)
+            {
+                return ObjRef.Parse(new ByteReader(abData, ByteOrder.Little));
+            }
+
+            _ = abMaxCount;
+        }
+
+        return new ObjRef();
+    }
+
     private static byte[] WrapAndPad(byte[] body, out int paddedSize)
     {
         byte[] wrapped = TypeSerialization1.Wrap(body);

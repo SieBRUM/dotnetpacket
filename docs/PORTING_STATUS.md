@@ -2010,3 +2010,19 @@ captures here (what differs, why, and whether it is detection-relevant).
   Response parse (ScmReplyInfo/PropsOut) + the end-to-end client flow are Layer C. Live activation is
   Windows-target-pending (Samba serves no activator). `thisSize`=0 and the 0xAAAA NDR alignment pad are
   impacket artifacts reproduced faithfully; a real-Windows comparison is a third-column item.
+- **2026-12-18 — DCOM activation response + IObjectExporter + ORPC object-UUID (Layer C).** Completes
+  the activation round-trip and the object-resolver surface. ActivationProperties.ParseResponse walks a
+  RemoteCreateInstance response OBJREF_CUSTOM -> ACTIVATION_BLOB -> CustomHeader (pSizes split) ->
+  PropsOutInfo (the activated interface OBJREF) + ScmReplyInfoData (OXID, ipidRemUnknown, authnHint,
+  server COMVERSION, OXID bindings); a known-answer test parses an impacket-synthesized WbemLevel1Login
+  reply and asserts every lifted field. ObjectExporter implements ResolveOxid2 (opnum 4) + ServerAlive2
+  (opnum 5) request builders + response parsers (ResolveOxid2 request matches impacket byte-for-byte
+  except the NDR alignment pad, 0x0000 vs impacket 0xCECE). The shared DCERPC request layer gained
+  optional ObjectUuid support: a request can set PFC_OBJECT_UUID and carry the 16-byte ORPC object IPID
+  after the opnum (needed for every DCOM ORPC call), threaded through the plain/NTLM/Kerberos pack paths
+  and a new DcerpcPipe.Call(opnum, stub, objectUuid) overload — inert (byte-identical) when unset, so no
+  RPC regression (rpc-shares still lists shares live). DcomClient orchestrates bind -> ServerAlive2 /
+  RemoteCreateInstance -> ResolveOxid2 over ncacn_ip_tcp. New `dcom-ping` command runs ServerAlive2;
+  live against the lab Samba DC it emits the IObjectExporter bind on TCP/135 and reports the clean
+  rejection (ProviderRejection; Samba serves no DCOM), confirming the transport/bind path and generating
+  the detection-research traffic. 396 tests pass. Full DCOM exec is Windows-target-pending.
