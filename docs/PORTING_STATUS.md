@@ -1860,3 +1860,16 @@ captures here (what differs, why, and whether it is detection-relevant).
   rpc-shares-sealed seal (PacketPrivacy) and sign (PacketIntegrity) both enumerate shares, and
   dcsync krbtgt replicates the account secrets + Kerberos keys — every verifier pairs correctly with
   auth_context_id 0. 356 tests pass. See docs/WIRE_DIFF.md (2026-12-18, DCERPC sec_trailer note).
+- **2026-12-18 — Kerberos AS-REQ/TGS-REQ till + rtime → Windows forever sentinel 20370913024805Z.**
+  The requested ticket end-time (till [5]) and renew-till (rtime [6]) in every Kerberos request now
+  carry the fixed Windows far-future sentinel 20370913024805Z (2037-09-13 02:48:05 UTC), the
+  "KerbLifetime forever" marker, instead of now+1day. impacket sends now+1day and so did we — a value
+  no real Windows logon requests, and one that drifted with the wall clock. Added
+  KerberosClient.WindowsForeverTill and used it at every request-builder site: GetTgt /
+  overpass-the-hash, the ETYPE-INFO2 probe, GetServiceTicket, S4U2self, S4U2proxy, Kerberoast, and the
+  GetNPUsers AS-REP roast path (Program.cs). till/rtime are requested times only (RFC 4120 §5.4.1) —
+  the KDC clamps the actual lifetime to policy — so this is a pure wire divergence with no behaviour
+  change. The parameterized known-bytes vectors pass explicit tills (unchanged); a new behavioral test
+  pins the constant and asserts 20370913024805Z lands in both till and rtime. 357 tests pass. Validated
+  live against the Samba KDC: kerb-tgt returns an AES-256 TGT, get-userspns completes. See
+  docs/WIRE_DIFF.md (2026-12-18, AS-REQ/TGS-REQ till+rtime note).

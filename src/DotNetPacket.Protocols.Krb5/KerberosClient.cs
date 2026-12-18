@@ -38,6 +38,18 @@ public sealed record ServiceTicket(
 public static class KerberosClient
 {
     /// <summary>
+    /// The requested ticket end-time / renew-till a real Windows client puts in the AS-REQ and
+    /// TGS-REQ req-body: the fixed far-future sentinel <c>20370913024805Z</c> (2037-09-13 02:48:05
+    /// UTC), the long-standing Windows "KerbLifetime forever" marker. impacket instead sends
+    /// <c>now + 1 day</c>, and so did we — a clean tool tell, since a Windows logon never requests a
+    /// one-day lifetime. The KDC clamps the *actual* ticket lifetime to policy regardless (RFC 4120
+    /// §5.4.1: <c>till</c>/<c>rtime</c> are only *requested* times), so the far-future request is
+    /// accepted, not honoured verbatim — a pure wire divergence. See docs/WIRE_DIFF.md (2026-12-18).
+    /// </summary>
+    public static readonly DateTimeOffset WindowsForeverTill =
+        new DateTimeOffset(2037, 9, 13, 2, 48, 5, TimeSpan.Zero);
+
+    /// <summary>
     /// Requests a TGT for <paramref name="user"/>@<paramref name="realm"/> from the KDC at
     /// <paramref name="kdcHost"/> with a password. First probes the KDC for its supported etypes and
     /// salt (PA-ETYPE-INFO2), picks the strongest profile it offers — AES-256, then AES-128, then RC4,
@@ -77,7 +89,7 @@ public static class KerberosClient
         realm = realm.ToUpperInvariant();
 
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        DateTimeOffset till = now.AddDays(1);
+        DateTimeOffset till = WindowsForeverTill;
         uint nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue);
         byte[] confounder = Krb5Cipher.NewConfounder(etype);
 
@@ -107,7 +119,7 @@ public static class KerberosClient
         byte[] defaultSalt = System.Text.Encoding.UTF8.GetBytes(realm + user);
 
         uint nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue);
-        byte[] probe = AsReq.Build(realm, user, nonce, DateTimeOffset.UtcNow.AddDays(1), Krb5Constants.DefaultEtypes);
+        byte[] probe = AsReq.Build(realm, user, nonce, WindowsForeverTill, Krb5Constants.DefaultEtypes);
         KerberosResponse resp = KerberosResponse.Parse(KerberosTcpClient.SendReceive(kdcHost, probe, port));
 
         // A non-preauth account answered straight away: no ETYPE-INFO2, so use its enc-part etype.
@@ -182,7 +194,7 @@ public static class KerberosClient
     public static ServiceTicket GetServiceTicket(string kdcHost, Tgt tgt, string spn, int port = 88)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        DateTimeOffset till = now.AddDays(1);
+        DateTimeOffset till = WindowsForeverTill;
         uint nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue);
         byte[] confounder = Krb5Cipher.NewConfounder(tgt.SessionKeyEtype); // sized to the TGT etype (RC4 8, AES 16)
 
@@ -208,7 +220,7 @@ public static class KerberosClient
     public static byte[] GetS4u2SelfTicket(string kdcHost, Tgt tgt, string impersonate, int port = 88)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        DateTimeOffset till = now.AddDays(1);
+        DateTimeOffset till = WindowsForeverTill;
         uint nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue);
         byte[] confounder = Krb5Cipher.NewConfounder(tgt.SessionKeyEtype);
 
@@ -230,7 +242,7 @@ public static class KerberosClient
     public static ServiceTicket GetS4u2ProxyTicket(string kdcHost, Tgt tgt, byte[] s4u2SelfTicket, string targetSpn, string impersonate, int port = 88)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        DateTimeOffset till = now.AddDays(1);
+        DateTimeOffset till = WindowsForeverTill;
         uint nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue);
         byte[] confounder = Krb5Cipher.NewConfounder(tgt.SessionKeyEtype);
 
@@ -265,7 +277,7 @@ public static class KerberosClient
     public static string Kerberoast(string kdcHost, Tgt tgt, string spn, string account, int port = 88)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        DateTimeOffset till = now.AddDays(1);
+        DateTimeOffset till = WindowsForeverTill;
         uint nonce = (uint)RandomNumberGenerator.GetInt32(int.MaxValue);
         byte[] confounder = Krb5Cipher.NewConfounder(tgt.SessionKeyEtype); // sized to the TGT etype (RC4 8, AES 16)
 

@@ -556,6 +556,37 @@ name-type sees `1` for impacket and `2` for Windows / DotNetPacket. Verified liv
 `kerb-tgt` still returns an AES-256 TGT and `get-npusers` (which fires the no-preauth AS-REQ after its
 LDAP enumeration) completes; the two AS-REQ known-bytes tests were updated (sname `...a003020102...`).
 
+### AS-REQ / TGS-REQ `till` + `rtime` — now+1day tool tell vs the Windows forever sentinel — 2026-12-18
+
+A fourth req-body fingerprint, shared by the AS-REQ and TGS-REQ: the requested ticket end-time
+(`till` [5]) and, in the AS-REQ, the requested renew-till (`rtime` [6]). impacket's
+`getKerberosTGT`/`getKerberosTGS` set these to `now + timedelta(days=1)`, and DotNetPacket used the
+same `now + 1 day` — so the two tools agreed on a value a real Windows logon never sends. A Windows
+client requests the fixed far-future sentinel **`20370913024805Z`** (2037-09-13 02:48:05 UTC), the
+long-standing "KerbLifetime forever" marker, for both `till` and `rtime`. DotNetPacket now emits that
+sentinel from every request builder (`KerberosClient.WindowsForeverTill`): GetTgt / overpass-the-hash,
+the ETYPE-INFO2 probe, GetServiceTicket, S4U2self, S4U2proxy, Kerberoast, and the GetNPUsers AS-REP
+roast path.
+
+| AS-REQ / TGS-REQ req-body | DotNetPacket now | was | stock impacket | Windows |
+| --- | --- | --- | --- | --- |
+| `till` [5] | **`20370913024805Z`** | `now + 1 day` | `now + 1 day` | `20370913024805Z` |
+| `rtime` [6] (AS-REQ) | **`20370913024805Z`** | `now + 1 day` | `now + 1 day` | `20370913024805Z` |
+
+- **Why it is safe.** `till`/`rtime` are *requested* times only (RFC 4120 §5.4.1); the KDC clamps the
+  actual ticket lifetime to account/domain policy. So the far-future request is accepted, not honoured
+  verbatim — the returned ticket's endtime is still whatever the DC's policy allows.
+- **Detection value.** A one-day requested lifetime is itself a tool signal (no Windows client asks for
+  it); the sentinel is what a real logon carries. This also removes a *time-varying* artifact — our old
+  value moved with the wall clock, the sentinel is constant like Windows.
+- **Impacket source:** `impacket/krb5/kerberosv5.py` — `now + datetime.timedelta(days=1)` in
+  `getKerberosTGT`/`getKerberosTGS`.
+- **DotNetPacket source:** `KerberosClient.WindowsForeverTill`, used at every request-builder call site.
+- **Tests:** the parameterized known-bytes vectors pass an explicit `till`, so they are unchanged; a new
+  behavioral test pins the constant and asserts the ASCII `20370913024805Z` lands in both `till` and
+  `rtime` of a built AS-REQ. 357 tests pass. Validated live: `kerb-tgt` still returns an AES-256 TGT and
+  `get-userspns` completes against the Samba KDC.
+
 ### Sealed Kerberos LDAP (`-k` for the LDAP tools) — 2026-11-16
 
 Extends `-k` to the LDAP half of the tool (GetADUsers, GetADComputers, findDelegation, …). Capture:

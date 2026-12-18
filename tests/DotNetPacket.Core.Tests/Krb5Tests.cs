@@ -91,6 +91,24 @@ public class Krb5Tests
         Assert.Equal(Krb5Constants.Aes256CtsHmacSha1, paEncTsEtype);
     }
 
+    [Fact]
+    public void WindowsForeverTill_IsTheWindowsSentinel_AndEncodesIntoTillAndRtime()
+    {
+        // The requested end-time a real Windows client sends: 20370913024805Z, not now+1day (impacket's
+        // tell). Pin both the constant and that it reaches the wire as the AS-REQ till [5] and rtime [6].
+        Assert.Equal(new DateTimeOffset(2037, 9, 13, 2, 48, 5, TimeSpan.Zero), KerberosClient.WindowsForeverTill);
+
+        byte[] req = AsReq.Build("lab.local", "roastme", 0x11223344u, KerberosClient.WindowsForeverTill);
+        // GeneralizedTime is ASCII "20370913024805Z"; it appears twice — once for till, once for rtime.
+        byte[] stamp = Encoding.ASCII.GetBytes("20370913024805Z");
+        int count = 0;
+        for (int i = 0; i + stamp.Length <= req.Length; i++)
+        {
+            if (req.AsSpan(i, stamp.Length).SequenceEqual(stamp)) count++;
+        }
+        Assert.Equal(2, count);
+    }
+
     // Decodes an AS-REQ far enough to read the req-body etype [8] list and the PA-ENC-TIMESTAMP
     // (pa-type 2) EncryptedData etype [0]. Context tags are EXPLICIT (Kerberos).
     private static (int[] Advertised, int PaEncTsEtype) DecodeAsReqEtypes(byte[] req)
