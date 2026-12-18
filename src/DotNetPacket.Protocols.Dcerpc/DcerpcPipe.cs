@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using DotNetPacket.Protocols.Krb5;
 using DotNetPacket.Protocols.Ntlm;
 using DotNetPacket.Protocols.Smb;
@@ -97,7 +96,12 @@ public sealed class DcerpcPipe
         DcerpcAuthLevel level = DcerpcAuthLevel.PacketPrivacy)
     {
         _authLevel = level;
-        _authContextId = BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4), 0);
+        // auth_context_id: Windows SSPI uses 0 for the single/primary security context on a
+        // connection. impacket uses famous constants (747920 on the bind, _ctx+79231 on requests;
+        // rpcrt.py), and we previously randomised a 32-bit value — a per-run tell. Fix it to 0 to
+        // match a real Windows client. MS-RPCE 2.2.2.11: the receiver keys on this to pair the
+        // verifier with its context, and 0 is the correct id for the only context we open.
+        _authContextId = 0;
 
         // IncludeChannelBindings: a real Windows RPC client's NTLM SSPI emits the all-zero
         // MsvAvChannelBindings pair (16 zero bytes, [MS-NLMP] 2.2.2.1) on a non-TLS transport — both
@@ -148,7 +152,12 @@ public sealed class DcerpcPipe
     public DcerpcBindAck BindKerberos(DcerpcInterface iface, ServiceTicket ticket, DcerpcAuthLevel level)
     {
         _authLevel = level;
-        _authContextId = BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4), 0);
+        // auth_context_id: Windows SSPI uses 0 for the single/primary security context on a
+        // connection. impacket uses famous constants (747920 on the bind, _ctx+79231 on requests;
+        // rpcrt.py), and we previously randomised a 32-bit value — a per-run tell. Fix it to 0 to
+        // match a real Windows client. MS-RPCE 2.2.2.11: the receiver keys on this to pair the
+        // verifier with its context, and 0 is the correct id for the only context we open.
+        _authContextId = 0;
 
         KerberosApReq apReq = KerberosGss.BuildApReqToken(ticket, mutualAuth: true, gssFlags: KerberosGss.DcerpcGssFlags);
         byte[] spnegoInit = Spnego.WrapKerberosInitialToken(apReq.GssToken);

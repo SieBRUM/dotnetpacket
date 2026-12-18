@@ -260,7 +260,9 @@ same 3-context list as the `BIND`, matching Windows (verified on the wire: BIND 
 | Type 1 NegotiateFlags | `0xe2888235` | `0xe0888235` | differ only in `NEGOTIATE_VERSION` (`0x02000000`) |
 | Type 1 / Type 3 Version block | `10.0.19041` (NTLM rev 15) | **absent** | **impacket tell**, same as on the SMB path: impacket sends no OS version; a real Windows client does. |
 | SEAL + KEY_EXCH | set | set | both negotiate key exchange and sealing |
-| Sealed REQUEST layout | sign whole PDU minus verifier; seal stub only; auth pad `0xBB` | identical | **durable behavioral signal** — the NTLM2 "sign-all / seal-data" shape is the same in both runtimes |
+| Sealed REQUEST layout | sign whole PDU minus verifier; seal stub only | identical | **durable behavioral signal** — the NTLM2 "sign-all / seal-data" shape is the same in both runtimes |
+| `sec_trailer.auth_context_id` | **0** (Windows) | `747920` on the bind, `_ctx+79231` on each request | **new divergence (2026-12-18)** — see below |
+| auth-pad fill | **`0x00`** (Windows) | `0xFF` | **new divergence (2026-12-18)** — see below |
 
 ### Endpoint mapper `ept_map` request (ncacn_ip_tcp:135)
 
@@ -276,6 +278,38 @@ same 3-context list as the `BIND`, matching Windows (verified on the wire: BIND 
 | Field | value on Samba DC | on Windows | Note |
 | --- | --- | --- | --- |
 | Returned tower host floor (IP) | `0.0.0.0` | the server's actual address | A **server** fingerprint (not a client one): Samba's mapper returns `0.0.0.0`, Windows returns the real IP. Useful for telling the responder apart, independent of the client. |
+
+### DCERPC sec_trailer `auth_context_id` + auth-pad fill — tool tells vs Windows (`rpc-shares-sealed`, `dcsync`) — 2026-12-18
+
+The 8-byte `sec_trailer` (auth verifier header, MS-RPCE 2.2.2.11) carries an
+`auth_context_id` that pairs the verifier with the security context it belongs
+to, and sealed/signed PDUs prepend an alignment pad before the trailer. Two of
+those bytes were per-runtime tells, and ours was a third distinct value — now
+aligned to what a real Windows SSPI client emits.
+
+| Field | DotNetPacket (.NET) now | was | stock impacket | real Windows |
+| --- | --- | --- | --- | --- |
+| `sec_trailer.auth_context_id` | **`0`** | random 32-bit per run | `747920` (`0x000B69D0`) on the BIND; `_ctx + 79231` (= `79231` for the first context) on every REQUEST | **`0`** for the single/primary security context on the connection |
+| auth-pad fill (stub→4-byte alignment) | **`0x00`** | `0xBB` | `0xFF` (`rpcrt.py`: `pduData += b'\xFF'*pad`) | **`0x00`** (zero-fill) |
+
+- **Why this is safe.** `auth_context_id` only has to be *consistent* within a
+  connection so the receiver can pair a verifier with its context; `0` is the
+  correct id when a client opens exactly one context, which is what every one
+  of our sealed/signed binds does. The pad bytes are explicitly **ignored on
+  receipt** (MS-RPCE 2.2.2.11), so their value never affects correctness — it is
+  pure fingerprint surface.
+- **Detection value.** impacket's `auth_context_id` is a pair of famous
+  constants (`747920` on the bind, `79231`-offset on requests) that a detection
+  can key on directly; our old random value was itself a .NET-only signal (a
+  fresh 32-bit number each run, and never Windows' `0`). The pad fill was the
+  same story: impacket `0xFF`, us `0xBB`, Windows `0x00`. Matching Windows on
+  both removes two DotNetPacket-specific tells and makes the sealed-RPC traffic
+  diff cleanly against a real client.
+- **Impacket source:** `impacket/dcerpc/v5/rpcrt.py` — `('auth_ctx_id','<L=747920')`
+  (sec_trailer default), `sec_trailer['auth_ctx_id'] = self._ctx + 79231`
+  (per-request), `packet['pduData'] += b'\xFF'*pad` (pad fill).
+- **DotNetPacket source:** `DcerpcPipe.cs` (`_authContextId = 0`),
+  `DcerpcRequest.cs` (pad fill `0x00`).
 
 ### DumpNTLMInfo credential-less recon (`smb-ntlminfo`, SMB2 path) — 2026-11-05
 

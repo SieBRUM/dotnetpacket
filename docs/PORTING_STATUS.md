@@ -1848,3 +1848,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   not an impacket divergence). Validated live against Samba: smb2-ls (open+close) and rpc-shares (IPC$
   pipe reads + pipe close) both return their data; unit tests pin READ body[2]==0x50 and CLOSE
   Flags==0x0001. 356 tests pass. See docs/WIRE_DIFF.md (2026-12-18, SMB2 CLOSE/READ note).
+- **2026-12-18 — DCERPC sec_trailer auth_context_id → 0 + auth-pad fill → 0x00 (Windows).** Two
+  fingerprint bytes on the authenticated-RPC path aligned to a real Windows SSPI client. (1)
+  `DcerpcPipe.cs` now sets `sec_trailer.auth_context_id = 0` (the correct id for the single security
+  context every sealed/signed bind opens) instead of a random 32-bit value — impacket uses famous
+  constants (747920 on the BIND, _ctx+79231 on each REQUEST), our old random value was itself a
+  per-run .NET tell, and Windows uses 0. (2) `DcerpcRequest.cs` now zero-fills the stub→4-byte auth
+  pad (`0x00`) like Windows; impacket fills `0xFF`, we used to fill `0xBB`. Pad bytes are ignored on
+  receipt (MS-RPCE 2.2.2.11) and auth_context_id only has to be consistent within a connection, so
+  both are pure wire divergences with no behaviour change. Validated live against the Samba DC:
+  rpc-shares-sealed seal (PacketPrivacy) and sign (PacketIntegrity) both enumerate shares, and
+  dcsync krbtgt replicates the account secrets + Kerberos keys — every verifier pairs correctly with
+  auth_context_id 0. 356 tests pass. See docs/WIRE_DIFF.md (2026-12-18, DCERPC sec_trailer note).
