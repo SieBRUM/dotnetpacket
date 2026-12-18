@@ -3325,6 +3325,217 @@ switch (args[0])
         return 0;
     }
 
+    case "machine-role":
+    {
+        // machine_role.py (MS-DSSP): retrieve the host's machine role and primary-domain details
+        // (DsRolerGetPrimaryDomainInformation over \pipe\lsarpc). Useful for "is this a DC?" gating.
+        Creds _c = Creds.ResolveOrExit(args, 1, $"usage: {args[0]} <[domain/]user[:password]@host> [port]");
+        string host = _c.Host;
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(_c.DomainOrEmpty, _c.User, _c.PasswordOrEmpty);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, Dssp.Interface.Pipe);
+        pipe.Bind(Dssp.Interface);
+        MachineRoleInfo role = Dssp.GetPrimaryDomainInformation(pipe);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        Console.WriteLine($"Machine Role: {role.MachineRoleName}");
+        Console.WriteLine($"NetBIOS Domain Name: {role.DomainNameFlat}");
+        Console.WriteLine($"Domain Name: {role.DomainNameDns}");
+        Console.WriteLine($"Forest Name: {role.DomainForestName}");
+        Console.WriteLine($"Domain GUID: {role.DomainGuid.ToString().ToUpperInvariant()}");
+        return 0;
+    }
+
+    case "net":
+    {
+        // net.py: SAMR account enumeration with subcommands user|computer|group|localgroup.
+        // Lists the domain's users / computers (machine accounts) / groups / local groups (aliases);
+        // with a name, shows that entry's detail (a user's attributes + group memberships, or a
+        // group / local group's members). Built on the same SAMR calls as rpc-enumusers/samrdump.
+        const string netUsage =
+            "usage: net <[domain/]user[:password]@host> <user|computer|group|localgroup> [name] [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, netUsage);
+        string host = _c.Host;
+        int ai = _c.NextIndex;
+        string entry = ai < args.Length ? args[ai].ToLowerInvariant() : string.Empty;
+        // Optional [name] then optional [port]; a bare trailing number is the port, not a name.
+        string? entryName = null;
+        int port = 445;
+        var rest = args.Skip(ai + 1).ToList();
+        if (rest.Count > 0 && int.TryParse(rest[^1], out int p)) { port = p; rest.RemoveAt(rest.Count - 1); }
+        if (rest.Count > 0) { entryName = rest[0]; }
+
+        if (entry is not ("user" or "computer" or "group" or "localgroup"))
+        {
+            Console.Error.WriteLine(netUsage);
+            return 2;
+        }
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(_c.DomainOrEmpty, _c.User, _c.PasswordOrEmpty);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Samr.Pipe);
+        pipe.Bind(DcerpcInterface.Samr);
+
+        SamrHandleResult server = Samr.Connect(pipe);
+        SamrEnumResult domains = Samr.EnumerateDomains(pipe, server.Handle);
+        string accountDomain = domains.Entries.Count > 0 ? domains.Entries[0].Name : string.Empty;
+        (SamrSid? sid, uint lookupRc) = Samr.LookupDomain(pipe, server.Handle, accountDomain);
+        if (sid is null)
+        {
+            Console.Error.WriteLine($"LookupDomain({accountDomain}) failed: 0x{lookupRc:X8}");
+            return 1;
+        }
+
+        SamrHandleResult dom = Samr.OpenDomain(pipe, server.Handle, sid);
+
+        switch (entry)
+        {
+            case "user" when entryName is not null:
+            {
+                IReadOnlyList<SamrNameMapping> m = Samr.LookupNames(pipe, dom.Handle, new[] { entryName });
+                if (m.Count == 0 || m[0].Rid == 0)
+                {
+                    Console.Error.WriteLine($"user '{entryName}' not found in {accountDomain}.");
+                    break;
+                }
+
+                SamrHandleResult uh = Samr.OpenUser(pipe, dom.Handle, m[0].Rid);
+                SamrUserAll info = Samr.QueryUserAllInfo(pipe, uh.Handle);
+                Console.WriteLine($"User {info.UserName} (RID {m[0].Rid})");
+                Console.WriteLine($"  Full name   : {info.FullName}");
+                Console.WriteLine($"  Description : {info.AdminComment}");
+                Console.WriteLine($"  Account UAC : 0x{info.UserAccountControl:x} [{Samr.AccountFlagsText(info.UserAccountControl)}]");
+                Console.WriteLine($"  Last logon  : {Samr.FileTimeToUtc(info.LastLogon)?.ToString("u") ?? "(never)"}");
+                IReadOnlyList<SamrGroupMembership> groups = Samr.GetGroupsForUser(pipe, uh.Handle);
+                Console.WriteLine($"  Member of   : {groups.Count} group(s): {string.Join(", ", groups.Select(g => "RID " + g.Rid))}");
+                Samr.CloseHandle(pipe, uh.Handle);
+                break;
+            }
+
+            case "user":
+            {
+                SamrEnumResult users = Samr.EnumerateUsers(pipe, dom.Handle);
+                Console.WriteLine($"Users in {accountDomain} ({users.Entries.Count}):");
+                foreach (SamrRidEntry u in users.Entries)
+                {
+                    Console.WriteLine($"  {u.Name}  (RID {u.Rid})");
+                }
+
+                break;
+            }
+
+            case "computer":
+            {
+                SamrEnumResult machines = Samr.EnumerateUsers(
+                    pipe, dom.Handle, Samr.UserWorkstationTrustAccount | Samr.UserServerTrustAccount);
+                Console.WriteLine($"Computers in {accountDomain} ({machines.Entries.Count}):");
+                foreach (SamrRidEntry comp in machines.Entries)
+                {
+                    Console.WriteLine($"  {comp.Name}  (RID {comp.Rid})");
+                }
+
+                break;
+            }
+
+            case "group" when entryName is not null:
+            {
+                IReadOnlyList<SamrNameMapping> m = Samr.LookupNames(pipe, dom.Handle, new[] { entryName });
+                if (m.Count == 0 || m[0].Rid == 0)
+                {
+                    Console.Error.WriteLine($"group '{entryName}' not found in {accountDomain}.");
+                    break;
+                }
+
+                SamrHandleResult gh = Samr.OpenGroup(pipe, dom.Handle, m[0].Rid);
+                IReadOnlyList<SamrGroupMembership> members = Samr.GetMembersInGroup(pipe, gh.Handle);
+                IReadOnlyList<SamrNameMapping> names = members.Count > 0
+                    ? Samr.LookupIds(pipe, dom.Handle, members.Select(x => x.Rid).ToList())
+                    : Array.Empty<SamrNameMapping>();
+                Console.WriteLine($"Group {entryName} (RID {m[0].Rid}) members ({members.Count}):");
+                for (int i = 0; i < members.Count; i++)
+                {
+                    string nm = i < names.Count ? names[i].Name : string.Empty;
+                    Console.WriteLine($"  RID {members[i].Rid,-6} {nm}");
+                }
+
+                Samr.CloseHandle(pipe, gh.Handle);
+                break;
+            }
+
+            case "group":
+            {
+                SamrEnumResult groups = Samr.EnumerateGroups(pipe, dom.Handle);
+                Console.WriteLine($"Groups in {accountDomain} ({groups.Entries.Count}):");
+                foreach (SamrRidEntry g in groups.Entries)
+                {
+                    Console.WriteLine($"  {g.Name}  (RID {g.Rid})");
+                }
+
+                break;
+            }
+
+            case "localgroup" when entryName is not null:
+            {
+                IReadOnlyList<SamrNameMapping> m = Samr.LookupNames(pipe, dom.Handle, new[] { entryName });
+                if (m.Count == 0 || m[0].Rid == 0)
+                {
+                    Console.Error.WriteLine($"local group '{entryName}' not found in {accountDomain}.");
+                    break;
+                }
+
+                SamrHandleResult ah = Samr.OpenAlias(pipe, dom.Handle, m[0].Rid);
+                (IReadOnlyList<SamrSid> aliasMembers, _) = Samr.GetMembersInAlias(pipe, ah.Handle);
+                Console.WriteLine($"Local group {entryName} (RID {m[0].Rid}) members ({aliasMembers.Count}):");
+                foreach (SamrSid member in aliasMembers)
+                {
+                    Console.WriteLine($"  {member}");
+                }
+
+                Samr.CloseHandle(pipe, ah.Handle);
+                break;
+            }
+
+            case "localgroup":
+            {
+                SamrEnumResult aliases = Samr.EnumerateAliases(pipe, dom.Handle);
+                Console.WriteLine($"Local groups (aliases) in {accountDomain} ({aliases.Entries.Count}):");
+                foreach (SamrRidEntry a in aliases.Entries)
+                {
+                    Console.WriteLine($"  {a.Name}  (RID {a.Rid})");
+                }
+
+                break;
+            }
+        }
+
+        Samr.CloseHandle(pipe, dom.Handle);
+        Samr.CloseHandle(pipe, server.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+        return 0;
+    }
+
     case "rpc-srvinfo":
     {
         // Server info via srvsvc NetrServerGetInfo level 102: the 101 fields plus the server's

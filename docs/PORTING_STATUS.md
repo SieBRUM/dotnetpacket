@@ -1959,3 +1959,22 @@ captures here (what differs, why, and whether it is detection-relevant).
   (Administrator@LAB.LOCAL TGT, etype 18, flags 0x50e10000, ticket 1244 B); impacket's ccache->kirbi is
   read by us; the Ticket DER survives both round trips byte-for-byte (verified by extracting the ticket
   with impacket and comparing). describe-ticket on a real lab TGT ccache prints the expected fields.
+- **2026-12-18 — ported `machine-role` (machine_role.py, MS-DSSP) + `net` (net.py, SAMR).** Two more
+  impacket examples. `machine-role`: new src/DotNetPacket.Protocols.Dcerpc/Dssp.cs implements the
+  Directory Services Setup Remote Protocol (MS-DSSP) over \pipe\lsarpc — DsRolerGetPrimaryDomainInformation
+  (opnum 0, InfoLevel 1) returns the host's machine role (standalone/member workstation or server,
+  backup/primary DC) plus the primary domain's flat/DNS/forest names and GUID. DSSP is a new interface
+  (UUID 3919286A-B10C-11D0-9BA8-00C04FD92EF5); the bind carries our Windows 3-context shape (NDR v2 +
+  NDR64 + BTFN), so it already diverges from impacket's single-context bind — the DSSP call itself (a
+  fixed 2-byte InfoLevel enum) is identical in Windows and impacket, so no new per-call divergence is
+  invented. A known-bytes test pins the parser against the exact DC response stub. `net`: the SAMR
+  account enumerator with subcommands user|computer|group|localgroup (list, or per-entry detail). Built
+  on the existing Samr building blocks plus two new SAMR calls added to Samr.cs — SamrOpenGroup (opnum
+  19) and SamrGetMembersInGroup (opnum 25, SAMPR_GET_MEMBERS_BUFFER: MemberCount + RID array + attribute
+  array) — so `net group <name>` lists real members; `net computer` enumerates machine accounts via the
+  UF_WORKSTATION_TRUST|UF_SERVER_TRUST filter; `net user <name>` shows attributes + group memberships;
+  `net localgroup <name>` lists alias members. Three ParseMembersInGroup tests (real-capture Domain
+  Admins stub + null buffer + synthetic two-member); 376 tests pass. Live-validated all subcommands
+  against the lab DC (3 users, 1 computer VM$, 12 groups, 5 aliases; Domain Admins -> Administrator;
+  Administrator in 5 groups); machine-role prints "Primary Domain Controller / LAB / lab.local /
+  lab.local / FED49C90-..." matching machine_role.py exactly.

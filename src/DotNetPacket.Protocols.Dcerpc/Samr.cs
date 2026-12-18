@@ -211,6 +211,8 @@ public static class Samr
     private const ushort OpnumOpenDomain = 7;
     private const ushort OpnumQueryInformationDomain = 8;
     private const ushort OpnumEnumerateGroups = 11;
+    private const ushort OpnumOpenGroup = 19;
+    private const ushort OpnumGetMembersInGroup = 25;
     private const ushort OpnumEnumerateUsers = 13;
     private const ushort OpnumEnumerateAliases = 15;
     private const ushort OpnumOpenAlias = 27;
@@ -222,6 +224,7 @@ public static class Samr
 
     /// <summary>ACCOUNT type for a machine/computer account (ACB_WSTRUST).</summary>
     public const uint UserWorkstationTrustAccount = 0x00000080;
+    public const uint UserServerTrustAccount = 0x00000100;
 
     /// <summary>DOMAIN_CREATE_USER access right, needed on the domain handle to create an account.</summary>
     public const uint DomainCreateUser = 0x00000010;
@@ -667,6 +670,72 @@ public static class Samr
     }
 
     /// <summary>Parses a SamrGetGroupsForUser response (exposed for tests / offline analysis).</summary>
+    /// <summary>SamrOpenGroup (opnum 19): open a domain group by RID. Port of <c>hSamrOpenGroup</c>.</summary>
+    public static SamrHandleResult OpenGroup(DcerpcPipe pipe, byte[] domainHandle, uint rid, uint desiredAccess = MaximumAllowed)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(domainHandle);
+        ndr.WriteUInt32(desiredAccess);
+        ndr.WriteUInt32(rid);
+        var reader = new NdrReader(pipe.Call(OpnumOpenGroup, ndr.ToArray()));
+        byte[] handle = reader.ReadContextHandle();
+        return new SamrHandleResult(handle, reader.ReadUInt32());
+    }
+
+    /// <summary>
+    /// SamrGetMembersInGroup (opnum 25): the RIDs (and SE_GROUP_* attributes) of a group's members.
+    /// Port of <c>hSamrGetMembersInGroup</c> (SAMPR_GET_MEMBERS_BUFFER: MemberCount + a ULONG RID array
+    /// + a ULONG attribute array, each a unique pointer).
+    /// </summary>
+    public static IReadOnlyList<SamrGroupMembership> GetMembersInGroup(DcerpcPipe pipe, byte[] groupHandle)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(groupHandle);
+        return ParseMembersInGroup(pipe.Call(OpnumGetMembersInGroup, ndr.ToArray()));
+    }
+
+    /// <summary>Parses a SamrGetMembersInGroup response stub into (RID, attributes) member entries.</summary>
+    public static IReadOnlyList<SamrGroupMembership> ParseMembersInGroup(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        if (reader.ReadReferent() == 0)
+        {
+            return Array.Empty<SamrGroupMembership>();
+        }
+
+        uint count = reader.ReadUInt32();     // MemberCount
+        uint ridsReferent = reader.ReadReferent();
+        uint attrsReferent = reader.ReadReferent();
+
+        var rids = new uint[count];
+        if (ridsReferent != 0)
+        {
+            reader.ReadUInt32();              // conformant MaxCount
+            for (uint i = 0; i < count; i++)
+            {
+                rids[i] = reader.ReadUInt32();
+            }
+        }
+
+        var attrs = new uint[count];
+        if (attrsReferent != 0)
+        {
+            reader.ReadUInt32();              // conformant MaxCount
+            for (uint i = 0; i < count; i++)
+            {
+                attrs[i] = reader.ReadUInt32();
+            }
+        }
+
+        var members = new List<SamrGroupMembership>((int)count);
+        for (uint i = 0; i < count; i++)
+        {
+            members.Add(new SamrGroupMembership(rids[i], attrs[i]));
+        }
+
+        return members;
+    }
+
     public static IReadOnlyList<SamrGroupMembership> ParseGroupsForUser(byte[] stub)
     {
         var reader = new NdrReader(stub);

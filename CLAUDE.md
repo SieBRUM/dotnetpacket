@@ -238,6 +238,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-svcstatus <target> <servic
 dotnet run --project src/DotNetPacket.Examples -- rpc-svcctl <target>
 dotnet run --project src/DotNetPacket.Examples -- smbexec <target> <command> [share=C$] [port]   # smbexec: command exec via a one-shot svcctl service (lab-only exec)
 dotnet run --project src/DotNetPacket.Examples -- rpc-hostinfo <target>
+dotnet run --project src/DotNetPacket.Examples -- machine-role <target> [port]   # machine_role (MS-DSSP): host role + primary-domain details
 dotnet run --project src/DotNetPacket.Examples -- rpc-srvinfo <target>   # srvsvc NetrServerGetInfo level 102 (server tunables)
 dotnet run --project src/DotNetPacket.Examples -- rpc-lsa <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-privs <target>
@@ -251,6 +252,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-dispinfo <target>   # Samr
 dotnet run --project src/DotNetPacket.Examples -- rpc-dispgroups <target>   # SamrQueryDisplayInformation level 3 (group display)
 dotnet run --project src/DotNetPacket.Examples -- rpc-domaininfo <target>   # SamrQueryInformationDomain level 2 (role + user/group/alias counts)
 dotnet run --project src/DotNetPacket.Examples -- rpc-samrdump <target>   # full samrdump.py-style dump (domain info + policy + users + groups)
+dotnet run --project src/DotNetPacket.Examples -- net <target> <user|computer|group|localgroup> [name] [port]   # net: SAMR account enumeration + per-entry detail
 dotnet run --project src/DotNetPacket.Examples -- rpc-aliasmem <target> [alias-name|rid]   # SamrOpenAlias + SamrGetMembersInAlias (alias members)
 dotnet run --project src/DotNetPacket.Examples -- rpc-userinfo <target> <target-user>
 dotnet run --project src/DotNetPacket.Examples -- rpc-lookuprid <target> <names-csv>
