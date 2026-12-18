@@ -1996,3 +1996,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   faithful structural port (spec + impacket-source cited; round-trip + stable-byte tests) whose live
   path is the third column to be captured against a Windows host. The DCERPC bind underneath already
   carries our Windows 3-context shape, so even the activation/ORPC binds diverge from impacket.
+- **2026-12-18 — DCOM activation (Layer B): RemoteCreateInstance activation blob + request.** New in
+  src/DotNetPacket.Protocols.Dcom: TypeSerialization1 (the 16-byte CommonTypeHeader+PrivateHeader
+  wrapper), ActivationProperties (builds the MS-DCOM 2.2.22 activation BLOB: CustomHeader with the four
+  property CLSIDs + pSizes, then the TypeSerialization1-wrapped InstantiationInfo / ActivationContextInfo
+  / ServerLocationInfo / ScmRequestInfo structures, 0xFA-padded to 8, wrapped in a CLSID_ActivationPropertiesIn
+  OBJREF_CUSTOM), and DcomActivator (RemoteCreateInstance opnum 4 + RemoteGetClassObject opnum 3 request
+  stubs: ORPCTHIS flags=1 + NULL pUnkOuter + pActProperties MInterfacePointer). Three known-answer tests
+  (390 total) assert the 416-byte blob and the 464-byte opnum-4 stub are byte-for-byte identical to
+  impacket v0.13.1 for the WbemLevel1Login activation **except the NDR referent ids** — impacket emits
+  those from uninitialized memory (non-deterministic across runs; 5 spans), DotNetPacket emits clean
+  sequential Windows-style ids (0x00020000+4). See docs/WIRE_DIFF.md (DCOM activation blob note).
+  Response parse (ScmReplyInfo/PropsOut) + the end-to-end client flow are Layer C. Live activation is
+  Windows-target-pending (Samba serves no activator). `thisSize`=0 and the 0xAAAA NDR alignment pad are
+  impacket artifacts reproduced faithfully; a real-Windows comparison is a third-column item.

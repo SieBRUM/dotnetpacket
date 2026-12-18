@@ -1292,6 +1292,27 @@ Validated live against the Samba server: `smb2-ls sysvol` (open+close) and `rpc-
 reads at padding 0x50 + pipe close) both still return their data; unit tests pin READ `body[2] == 0x50` and
 CLOSE `Flags == 0x0001`. 356 tests pass.
 
+### DCOM activation blob — NDR referent ids + alignment pad — 2026-12-18
+
+The DCOM activation stack (RemoteCreateInstance / RemoteGetClassObject, the substrate under
+wmiexec/wmiquery/dcomexec) assembles its `pActProperties` activation BLOB from TypeSerialization1-wrapped
+property structures. impacket builds those structures with isolated `getData()` calls and embeds the raw
+bytes, so the **low word of every NDR referent id comes from uninitialized Python memory** — a
+non-deterministic value that varies run to run and goes out on the wire verbatim (confirmed: 8 runs,
+5 referent spans differ each time). DotNetPacket emits **clean sequential referent ids** (`0x00020000`,
+`+4`), the same MIDL-style scheme a real Windows COM client uses and the scheme already applied across the
+rest of the NDR surface (see the NDR request-marshalling table below). This is the one deliberate
+divergence in the activation blob: a known-answer test (`DcomActivationTests`) asserts DotNetPacket's
+416-byte blob and 464-byte RemoteCreateInstance stub are **byte-for-byte identical to impacket v0.13.1
+except those referent spans**, which it verifies carry our clean ids. Everything else — the
+TypeSerialization1 headers (`01 10 08 00 CC CC CC CC`), the four property CLSIDs and pSizes, the 0xFA
+8-byte padding, `thisSize`=0, and even impacket's `0xAAAA` NDR alignment filler inside
+customREMOTE_REQUEST_SCM_INFO — is reproduced exactly. (The `thisSize`=0 and `0xAAAA` pad are impacket
+artifacts kept for a faithful port; whether a real Windows client sets `thisSize` to the real size and
+zero-fills alignment is a third-column item pending a Windows capture — tracked in PORTING_STATUS.md.)
+Full wire validation of the activation exchange is Windows-target-pending: the lab Samba DC serves no
+IObjectExporter/activator.
+
 ## Signature-divergence audit (2026-11-15)
 
 A full sweep of `src/` for places where DotNetPacket could accidentally carry an

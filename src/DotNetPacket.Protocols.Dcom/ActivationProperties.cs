@@ -1,0 +1,193 @@
+using DotNetPacket.Core;
+
+namespace DotNetPacket.Protocols.Dcom;
+
+/// <summary>
+/// The DCOM activation-properties BLOB (MS-DCOM 2.2.22) carried in a <c>RemoteCreateInstance</c> /
+/// <c>RemoteGetClassObject</c> request's <c>pActProperties</c>. It is a custom-marshalled OBJREF
+/// (CLSID_ActivationPropertiesIn) wrapping an ACTIVATION_BLOB: a CustomHeader (the property CLSID list
+/// and per-property sizes) followed by the four TypeSerialization1-wrapped property structures
+/// (InstantiationInfo, ActivationContextInfo, ServerLocationInfo, ScmRequestInfo), each padded to an
+/// 8-byte multiple with 0xFA (LocationInfo excepted). Port of impacket
+/// <c>dcomrt.IRemoteSCMActivator.RemoteCreateInstance</c>'s blob assembly.
+///
+/// Byte-for-byte identical to impacket's blob except for the NDR referent ids: impacket emits the
+/// low word of each referent from uninitialized memory (a non-deterministic, impacket-specific
+/// value put on the wire), whereas this port emits clean sequential Windows-style referent ids
+/// (0x00020000, 0x00020004, …). See docs/WIRE_DIFF.md.
+/// </summary>
+public static class ActivationProperties
+{
+    /// <summary>First NDR referent id; subsequent ids increment by 4 within a marshalling scope.</summary>
+    public const uint FirstReferent = 0x00020000;
+
+    /// <summary>Builds the <c>pActProperties</c> OBJREF_CUSTOM bytes for activating <paramref name="classId"/>
+    /// requesting the single interface <paramref name="iid"/>.</summary>
+    public static byte[] BuildCreateInstanceProperties(Guid classId, Guid iid)
+    {
+        byte[] instantiation = WrapAndPad(BuildInstantiationInfo(classId, iid), out int instSize);
+        byte[] activationCtx = WrapAndPad(BuildActivationContextInfo(), out int ctxSize);
+        byte[] location = TypeSerialization1.Wrap(BuildLocationInfo()); // not padded
+        int locSize = location.Length;
+        byte[] scm = WrapAndPad(BuildScmRequestInfo(), out int scmSize);
+
+        var props = new ByteWriter(ByteOrder.Little);
+        props.WriteBytes(instantiation);
+        props.WriteBytes(activationCtx);
+        props.WriteBytes(location);
+        props.WriteBytes(scm);
+        byte[] property = props.ToArray();
+
+        int[] sizes = { instSize, ctxSize, locSize, scmSize };
+        byte[] customHeader = BuildCustomHeader(sizes);
+
+        // ACTIVATION_BLOB: dwSize + dwReserved + CustomHeader + Property
+        var blob = new ByteWriter(ByteOrder.Little);
+        uint dwSize = (uint)(customHeader.Length + property.Length);
+        blob.WriteUInt32(dwSize);
+        blob.WriteUInt32(0); // dwReserved
+        blob.WriteBytes(customHeader);
+        blob.WriteBytes(property);
+        byte[] objectData = blob.ToArray();
+
+        // OBJREF_CUSTOM wrapping the blob.
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteUInt32(DcomConstants.ObjRefSignature);        // MEOW
+        w.WriteUInt32(DcomConstants.FlagsObjRefCustom);      // flags = CUSTOM
+        w.WriteBytes(DcomConstants.IID_IActivationPropertiesIn.ToByteArray());
+        w.WriteBytes(DcomConstants.CLSID_ActivationPropertiesIn.ToByteArray());
+        w.WriteUInt32(0);                                    // cbExtension
+        w.WriteUInt32((uint)(objectData.Length + 8));        // ObjectReferenceSize
+        w.WriteBytes(objectData);
+        return w.ToArray();
+    }
+
+    private static byte[] BuildCustomHeader(int[] sizes)
+    {
+        // totalSize/headerSize are back-patched once the full lengths are known.
+        var body = new ByteWriter(ByteOrder.Little);
+        body.WriteUInt32(0);                                  // totalSize (patched)
+        body.WriteUInt32(0);                                  // headerSize (patched)
+        body.WriteUInt32(0);                                  // dwReserved
+        body.WriteUInt32(DcomConstants.DestCtxDifferentMachine); // destCtx = 2
+        body.WriteUInt32((uint)sizes.Length);                 // cIfs
+        body.WriteBytes(Guid.Empty.ToByteArray());            // classInfoClsid (NULL)
+        body.WriteUInt32(FirstReferent);                      // pclsid referent
+        body.WriteUInt32(FirstReferent + 4);                  // pSizes referent
+        body.WriteUInt32(0);                                  // pdwReserved (NULL)
+        // deferred: pclsid array
+        body.WriteUInt32((uint)sizes.Length);                 // MaxCount
+        body.WriteBytes(DcomConstants.CLSID_InstantiationInfo.ToByteArray());
+        body.WriteBytes(DcomConstants.CLSID_ActivationContextInfo.ToByteArray());
+        body.WriteBytes(DcomConstants.CLSID_ServerLocationInfo.ToByteArray());
+        body.WriteBytes(DcomConstants.CLSID_ScmRequestInfo.ToByteArray());
+        // deferred: pSizes array
+        body.WriteUInt32((uint)sizes.Length);                 // MaxCount
+        foreach (int s in sizes)
+        {
+            body.WriteUInt32((uint)s);
+        }
+
+        byte[] bodyBytes = body.ToArray();
+        byte[] wrapped = TypeSerialization1.Wrap(bodyBytes);
+
+        // headerSize = full CustomHeader length (prefix + body); totalSize is the whole ACTIVATION_BLOB
+        // size, patched by the caller via dwSize — impacket sets CustomHeader.totalSize = dwSize.
+        uint headerSize = (uint)wrapped.Length;
+        int sum = 0;
+        foreach (int s in sizes)
+        {
+            sum += s;
+        }
+
+        uint totalSize = (uint)(wrapped.Length + sum);
+        PatchUInt32(wrapped, TypeSerialization1.PrefixLength + 0, totalSize);  // totalSize
+        PatchUInt32(wrapped, TypeSerialization1.PrefixLength + 4, headerSize); // headerSize
+        return wrapped;
+    }
+
+    private static byte[] BuildInstantiationInfo(Guid classId, Guid iid)
+    {
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteBytes(classId.ToByteArray()); // classId
+        w.WriteUInt32(0);                     // classCtx
+        w.WriteUInt32(0);                     // actvflags
+        w.WriteInt32(0);                      // fIsSurrogate
+        w.WriteUInt32(1);                     // cIID
+        w.WriteUInt32(0);                     // instFlag
+        w.WriteUInt32(FirstReferent);         // pIID referent
+        w.WriteUInt32(0);                     // thisSize (impacket marshals before setting it; 0 on wire)
+        w.WriteUInt16(DcomConstants.ComVersionMajor); // clientCOMVersion.major
+        w.WriteUInt16(DcomConstants.ComVersionMinor); // clientCOMVersion.minor
+        // deferred pIID array
+        w.WriteUInt32(1);                     // MaxCount
+        w.WriteBytes(iid.ToByteArray());      // IID
+        return w.ToArray();
+    }
+
+    private static byte[] BuildActivationContextInfo()
+    {
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteInt32(0);  // clientOK
+        w.WriteInt32(0);  // bReserved1
+        w.WriteUInt32(0); // dwReserved1
+        w.WriteUInt32(0); // dwReserved2
+        w.WriteUInt32(0); // pIFDClientCtx (NULL)
+        w.WriteUInt32(0); // pIFDPrototypeCtx (NULL)
+        return w.ToArray();
+    }
+
+    private static byte[] BuildLocationInfo()
+    {
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteUInt32(0); // machineName (NULL)
+        w.WriteUInt32(0); // processId
+        w.WriteUInt32(0); // apartmentId
+        w.WriteUInt32(0); // contextId
+        return w.ToArray();
+    }
+
+    private static byte[] BuildScmRequestInfo()
+    {
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteUInt32(0);             // pdwReserved (NULL)
+        w.WriteUInt32(FirstReferent); // remoteRequest referent
+        // deferred customREMOTE_REQUEST_SCM_INFO
+        w.WriteUInt32(0);             // ClientImpLevel
+        w.WriteUInt16(1);             // cRequestedProtseqs
+        w.WriteUInt16(0xAAAA);        // NDR alignment pad before the 4-byte pointer (impacket's filler)
+        w.WriteUInt32(FirstReferent + 4); // pRequestedProtseqs referent
+        // deferred PUSHORT array
+        w.WriteUInt32(1);             // MaxCount
+        w.WriteUInt16(DcomConstants.TowerIdDodTcp); // protseq 7 (ncacn_ip_tcp)
+        return w.ToArray();
+    }
+
+    private static byte[] WrapAndPad(byte[] body, out int paddedSize)
+    {
+        byte[] wrapped = TypeSerialization1.Wrap(body);
+        int pad = (8 - (wrapped.Length % 8)) % 8;
+        paddedSize = wrapped.Length + pad;
+        if (pad == 0)
+        {
+            return wrapped;
+        }
+
+        var w = new ByteWriter(ByteOrder.Little);
+        w.WriteBytes(wrapped);
+        for (int i = 0; i < pad; i++)
+        {
+            w.WriteByte(DcomConstants.ActivationPropertyPad); // 0xFA
+        }
+
+        return w.ToArray();
+    }
+
+    private static void PatchUInt32(byte[] buffer, int offset, uint value)
+    {
+        buffer[offset] = (byte)value;
+        buffer[offset + 1] = (byte)(value >> 8);
+        buffer[offset + 2] = (byte)(value >> 16);
+        buffer[offset + 3] = (byte)(value >> 24);
+    }
+}
