@@ -2376,6 +2376,112 @@ switch (args[0])
         return 0;
     }
 
+    case "rpcmap":
+    {
+        // impacket rpcmap.py: map which RPC interfaces are reachable at an endpoint.
+        // Over ncacn_ip_tcp (default DC:135): (1) bind the mgmt interface and list the
+        // registered interface ids (rpc_mgmt_inq_if_ids) — the rpcdump path — then
+        // (2) brute-bind each well-known interface UUID at the endpoint and report
+        // BIND_ACK vs BIND_NAK. The bind-scan is what distinguishes rpcmap from
+        // rpcdump: it tells you which interfaces answer *directly* at this transport
+        // endpoint (on TCP/135 only the endpoint mapper + mgmt do; the rest live on
+        // dynamic ports). Every BIND we send offers the modern-Windows NDR v2 + NDR64
+        // + BTFN presentation-context list (divergent from impacket's single NDR v2
+        // context; see docs/WIRE_DIFF.md), so the scan carries the realistic Windows
+        // bind shape on each probe.
+        //
+        // We deliberately do NOT port impacket's 287-entry epm.KNOWN_UUIDS UUID->DLL
+        // cosmetic hint table: it is a name-annotation convenience, not wire behaviour,
+        // and transcribing it by hand risks unfaithful guesses. Names resolve against
+        // our real named-interface set (DcerpcInterface.NameOf).
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("usage: rpcmap <host> [port=135]");
+            return 2;
+        }
+
+        string host = args[1];
+        int port = args.Length >= 3 ? int.Parse(args[2]) : 135;
+
+        // 1. mgmt inq_if_ids (registered interface ids at the endpoint).
+        Console.WriteLine($"Registered interfaces at {host}:{port} (mgmt inq_if_ids):");
+        try
+        {
+            DcerpcPipe mgmt = DcerpcPipe.OverTcp(host, port);
+            DcerpcBindAck mack = mgmt.Bind(DcerpcInterface.Mgmt);
+            if (mack.Accepted)
+            {
+                IReadOnlyList<DcerpcInterfaceId> ids = Mgmt.InquireInterfaceIds(mgmt);
+                if (ids.Count == 0)
+                {
+                    Console.WriteLine("  (none returned)");
+                }
+                foreach (DcerpcInterfaceId id in ids)
+                {
+                    Console.WriteLine($"  {id}");
+                }
+            }
+            else
+            {
+                Console.WriteLine($"  mgmt bind rejected ({mack.PduType}, result {mack.Result}, reason {mack.Reason}); skipping enum");
+            }
+
+            mgmt.Close();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"  mgmt enum failed: {ex.Message}");
+        }
+
+        // 2. brute-bind scan over the well-known interfaces.
+        var scan = new[]
+        {
+            DcerpcInterface.Epm, DcerpcInterface.Mgmt, DcerpcInterface.Drsuapi,
+            DcerpcInterface.Samr, DcerpcInterface.Lsarpc, DcerpcInterface.Srvsvc,
+            DcerpcInterface.Wkssvc, DcerpcInterface.Svcctl, DcerpcInterface.Winreg,
+            DcerpcInterface.Tsch,
+        };
+
+        Console.WriteLine($"Bind scan at {host}:{port} over ncacn_ip_tcp:");
+        int reachable = 0;
+        foreach (DcerpcInterface iface in scan)
+        {
+            string verdict;
+            try
+            {
+                DcerpcPipe pipe = DcerpcPipe.OverTcp(host, port);
+                DcerpcBindAck ack = pipe.Bind(iface);
+                if (ack.Accepted)
+                {
+                    verdict = "BIND_ACK  (reachable)";
+                    reachable++;
+                }
+                else if (ack.PduType == DcerpcPduType.BindNak)
+                {
+                    verdict = $"BIND_NAK  (not reachable; reject reason {ack.Reason})";
+                }
+                else
+                {
+                    // A BIND_ACK whose context was provider-rejected: the endpoint
+                    // answered but does not host this interface (reason 1 =
+                    // abstract_syntax_not_supported).
+                    verdict = $"not hosted here (ctx {ack.Result}, reason {ack.Reason})";
+                }
+
+                pipe.Close();
+            }
+            catch (Exception ex)
+            {
+                verdict = $"no response ({ex.Message})";
+            }
+
+            Console.WriteLine($"  {iface.Name,-8} {iface.Uuid} v{iface.VersionMajor}.{iface.VersionMinor,-2} -> {verdict}");
+        }
+
+        Console.WriteLine($"  => {reachable}/{scan.Length} interface(s) directly bindable at this endpoint.");
+        return 0;
+    }
+
     case "rpc-getarch":
     {
         // Detect the target RPC runtime's architecture (impacket getarch): bind the

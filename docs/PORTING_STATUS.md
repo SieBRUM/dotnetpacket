@@ -848,6 +848,7 @@ Porting impacket's `examples/` top to bottom (as listed on GitHub):
 - [x] `rpc-shares-sealed <[domain/]user[:password]@host> [seal|sign] [port]` — NetrShareEnum over NTLMSSP sign/seal
 - [x] `rpc-dump <[domain/]user[:password]@host> [port]` — mgmt inq_if_ids interface enumeration (rpcdump, over SMB)
 - [x] `rpc-dump-tcp <host> [port]` — same over ncacn_ip_tcp to the endpoint mapper (DCERPC over TCP, no SMB)
+- [x] `rpcmap <host> [port=135]` — map which interfaces are reachable at an endpoint (rpcmap): mgmt inq_if_ids list + a brute-bind scan of the well-known UUIDs reporting BIND_ACK vs provider-reject per interface
 - [x] `rpc-getarch <host> [port]` — target architecture via an NDR+NDR64 two-context bind (getarch)
 - [x] `rpc-epm-map <host> [interface] [port]` — resolve an interface's dynamic TCP port via epm ept_map
 - [x] `rpc-samr-tcp <[domain/]user[:password]@host> [epm-port=135]` — full RPC-over-TCP flow: ept_map samr, connect, sealed bind, enumerate
@@ -1925,3 +1926,20 @@ captures here (what differs, why, and whether it is detection-relevant).
   DCERPC/NDR research pass, which otherwise found the DCERPC request/NDR surface mined out: NDR referent
   ids already MIDL-scheme + consistent, NDR pad already zero-fill, pfc_flags already matching; alloc_hint
   including the auth pad is a capture-gated defer.)
+- **2026-12-18 — ported `rpcmap` (impacket rpcmap.py): RPC interface bind-scan.** New `rpcmap <host>
+  [port=135]` command over ncacn_ip_tcp. It (1) binds the mgmt interface and lists the registered
+  interface ids (rpc_mgmt_inq_if_ids — the rpcdump path we already had) and (2) brute-binds each
+  well-known interface UUID (epm, mgmt, drsuapi, samr, lsarpc, srvsvc, wkssvc, svcctl, winreg, tsch)
+  at the endpoint, reporting BIND_ACK (reachable) vs a provider-rejected BIND_ACK / BIND_NAK
+  (not hosted here). This is the capability that distinguishes rpcmap from rpcdump: it shows which
+  interfaces answer *directly* at a transport endpoint (on TCP/135 only epm + mgmt do; the rest live
+  on dynamic ports the endpoint mapper hands out). No NEW wire divergence is introduced — every probe
+  reuses DcerpcPipe.Bind (OfferWindowsContexts = true), so it carries the already-documented
+  modern-Windows NDR v2 + NDR64 + BTFN three-context bind shape (impacket offers one context; see
+  WIRE_DIFF). We deliberately did NOT port impacket's 287-entry epm.KNOWN_UUIDS UUID->DLL cosmetic
+  hint table (a name annotation, not wire behaviour; hand-transcription would risk unfaithful guesses);
+  names resolve against our real named-interface set. A unit test asserts every scanned interface's
+  BIND carries the 3-context Windows shape with the correct abstract-syntax UUID; 361 tests pass.
+  Validated live against the lab DC: `rpcmap 127.0.0.1 135` lists epm+mgmt registered and reports
+  2/10 directly bindable (epm, mgmt ACK; the other eight provider-rejected), which is the correct
+  endpoint-mapper behaviour.

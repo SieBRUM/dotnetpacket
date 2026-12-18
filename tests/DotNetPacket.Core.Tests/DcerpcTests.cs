@@ -91,6 +91,48 @@ public class DcerpcBindTests
     }
 
     [Fact]
+    public void RpcmapScanInterfaces_EachBindCarriesTheWindowsThreeContextShapeAndCorrectUuid()
+    {
+        // The rpcmap bind-scan probes each well-known interface with the same
+        // DcerpcPipe.Bind path (OfferWindowsContexts = true), so every probe must
+        // carry the modern-Windows NDR v2 + NDR64 + BTFN presentation-context list
+        // (divergent from impacket's single NDR v2 context; see docs/WIRE_DIFF.md)
+        // and target the interface's own abstract-syntax UUID.
+        DcerpcInterface[] scan =
+        {
+            DcerpcInterface.Epm, DcerpcInterface.Mgmt, DcerpcInterface.Drsuapi,
+            DcerpcInterface.Samr, DcerpcInterface.Lsarpc, DcerpcInterface.Srvsvc,
+            DcerpcInterface.Wkssvc, DcerpcInterface.Svcctl, DcerpcInterface.Winreg,
+            DcerpcInterface.Tsch,
+        };
+
+        foreach (DcerpcInterface iface in scan)
+        {
+            byte[] pdu = new DcerpcBind
+            {
+                InterfaceUuid = iface.Uuid,
+                InterfaceVersionMajor = iface.VersionMajor,
+                InterfaceVersionMinor = iface.VersionMinor,
+                CallId = 1,
+                OfferWindowsContexts = true,
+            }.Pack();
+
+            Assert.Equal((byte)DcerpcPduType.Bind, pdu[2]);
+            Assert.Equal(3, pdu[24]); // n_context_elem: the three Windows contexts
+
+            // ctx 0 abstract-syntax UUID: ctx 0 starts at PDU offset 28, abstract syntax
+            // at +4 (after p_cont_id(2) n_xfer(1) reserved(1)) = offset 32.
+            Assert.Equal(iface.Uuid.ToByteArray(), pdu[32..48]);
+
+            // ctx 0 / 1 / 2 transfer syntaxes are NDR v2, NDR64, BTFN in order.
+            const int ctx0 = 28, ctxLen = 44;
+            Assert.Equal(Dcerpc.NdrTransferSyntax.ToByteArray(), pdu[(ctx0 + 24)..(ctx0 + 40)]);
+            Assert.Equal(Dcerpc.Ndr64TransferSyntax.ToByteArray(), pdu[(ctx0 + ctxLen + 24)..(ctx0 + ctxLen + 40)]);
+            Assert.Equal(Dcerpc.BtfnTransferSyntax.ToByteArray(), pdu[(ctx0 + 2 * ctxLen + 24)..(ctx0 + 2 * ctxLen + 40)]);
+        }
+    }
+
+    [Fact]
     public void OfferWindowsContexts_WithAuthTrailer_KeepsTrailerAligned()
     {
         // A sealed/authenticated bind offers the same 3 contexts as a plain one. The body is
