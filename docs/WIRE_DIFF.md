@@ -164,7 +164,7 @@ the directory-enumeration info class is a clean request-side discriminator — W
 
 | Field | DotNetPacket (.NET) | stock impacket | Note |
 | --- | --- | --- | --- |
-| Type 1 NegotiateFlags | `0xe2888235` (SEAL + KEY_EXCH + VERSION) | `0xe0888235` (SEAL + KEY_EXCH) | **near-match (2026-12-17).** Both now set SEAL + KEY_EXCH; DotNetPacket additionally sets NEGOTIATE_VERSION (it also sends the Version block, which impacket omits). Previously `0xa2888215` (no KEY_EXCH) — a .NET tell; see the dated key-exchange note below. |
+| Type 1 NegotiateFlags | `0xe2888237` (SEAL + KEY_EXCH + VERSION + **OEM**) | `0xe0888235` (SEAL + KEY_EXCH) | **near-match (2026-12-17); OEM added 2026-12-18.** Both set SEAL + KEY_EXCH; DotNetPacket additionally sets NEGOTIATE_VERSION (it also sends the Version block, which impacket omits) and, as of 2026-12-18, NEGOTIATE_OEM (`0x2`) on the Type 1 like Windows (impacket is UNICODE-only). Previously `0xa2888215` (no KEY_EXCH) — a .NET tell; see the dated notes below. |
 | Type 3 EncryptedRandomSessionKey | present (RC4-wrapped random key); SMB session key = that key | present | **convergence (2026-12-17).** Windows and impacket both do NTLM key exchange; DotNetPacket previously used the raw NTLMv2 base key as the SMB session key. |
 | Type 3 SPNEGO mechListMIC | **sealed** GSS signature (8-byte checksum RC4-encrypted) | sealed | matches now that SEAL + KEY_EXCH are negotiated; see the dated note. |
 | Type 1 **Version block** | `10.0.19041` (NTLM rev 15) | **absent** | **Strong impacket tell.** A real Windows client always sends the OS version; impacket omits it entirely. |
@@ -222,6 +222,40 @@ immediately followed by `Target Name: cifs/vm.lab.local`, and `smb2-login` still
 MsvAvChannelBindings pair" keys on impacket (and most non-Windows tooling) while never firing on a
 real Windows client, which always includes it.
 
+### NTLMSSP_NEGOTIATE_OEM on the Type 1 — the charset capability Windows offers and impacket omits — 2026-12-18
+
+The NTLMSSP NEGOTIATE (Type 1) advertises which character sets the client supports. A real Windows
+SSPI client offers **both** `NTLMSSP_NEGOTIATE_UNICODE` (`0x1`) and `NTLMSSP_NEGOTIATE_OEM` (`0x2`) —
+the MS-NLMP §4.2.1 worked NEGOTIATE example carries `NTLMSSP_NEGOTIATE_OEM`. impacket's Type 1 sets
+UNICODE only (`ntlm.py` `NTLMAuthNegotiate.__init__` flag set — no OEM), and DotNetPacket did the same.
+DotNetPacket now sets OEM on the Type 1 as well.
+
+| NTLM Type 1 charset flags | DotNetPacket now | was | stock impacket | Windows |
+| --- | --- | --- | --- | --- |
+| `NEGOTIATE_UNICODE` (0x1) | set | set | set | set |
+| `NEGOTIATE_OEM` (0x2) | **set** | not set | not set | set |
+| resulting Type 1 flag word (SMB/DCERPC, KEY_EXCH on) | `0xe2888237` | `0xe2888235` | `0xe0888235` | — |
+
+- **Scoped to the Type 1.** OEM is added to the NEGOTIATE flag word only, not to the persistent flag set
+  used for the Type 3 AUTHENTICATE. Once the server selects UNICODE (Samba/AD and Windows always do),
+  the negotiated charset is Unicode, and a modern Windows AUTHENTICATE carries the agreed UNICODE-only
+  charset — so the **Type 3 flags stay `…35` (no OEM)**, and only the Type 1 gains it. Whether a modern
+  Windows *Type 3* re-asserts OEM is capture-dependent, so we deliberately leave it off there rather than
+  guess. The MIC in the Type 3 covers the remembered Type 1 bytes, so it accounts for the OEM bit.
+- **Why it is safe.** OEM is a capability *advertisement*; when the server picks UNICODE (its CHALLENGE
+  sets `NEGOTIATE_UNICODE`), the OEM offer is ignored and all strings stay UTF-16LE. Authentication,
+  signing and sealing are unaffected.
+- **Impacket source:** `impacket/ntlm.py` — `NTLMAuthNegotiate` default flags set `NTLMSSP_NEGOTIATE_UNICODE`
+  but not `NTLMSSP_NEGOTIATE_OEM`.
+- **DotNetPacket source:** `NtlmClient.CreateNegotiate` (`type1Flags = Flags | NegotiateOem`).
+- **Tests:** a unit test pins that the Type 1 flag word has both UNICODE and OEM while the Type 3 flag
+  word (offset 60) keeps UNICODE and omits OEM; 360 tests pass. Validated live against the Samba DC:
+  `smb2-login` reaches AUTHENTICATED, `rpc-samrdump` (sealed DCERPC) enumerates, and `get-adcomputers`
+  (LDAP NTLM sign+seal bind) enumerates — all with OEM offered in the Type 1.
+- **Scope note.** This is the one remaining fully-groundable NTLM Type 1 tell; the rest of the NTLM
+  client surface (the exact modern-Windows full flag word, SPNEGO mechTypes fronting NEGOEX/Kerberos,
+  Type 3 DomainName casing) is capture-dependent and deferred, like PA-PAC-OPTIONS.
+
 ## Findings (lab: Samba AD DC, 2026-10-31)
 
 These cover the DCERPC paths added since: authenticated sign/seal, DCERPC over
@@ -257,7 +291,7 @@ same 3-context list as the `BIND`, matching Windows (verified on the wire: BIND 
 | Field | DotNetPacket (.NET) | stock impacket | Note |
 | --- | --- | --- | --- |
 | `n_context_elem` (sign/seal bind) | **3** (NDR v2 + NDR64 + BTFN) | **1** | **impacket tell** — Windows offers the full context list on a sealed bind too (2026-12-01) |
-| Type 1 NegotiateFlags | `0xe2888235` | `0xe0888235` | differ only in `NEGOTIATE_VERSION` (`0x02000000`) |
+| Type 1 NegotiateFlags | `0xe2888237` | `0xe0888235` | `NEGOTIATE_VERSION` (`0x02000000`) + `NEGOTIATE_OEM` (`0x2`, added 2026-12-18); see the NTLM OEM note. |
 | Type 1 / Type 3 Version block | `10.0.19041` (NTLM rev 15) | **absent** | **impacket tell**, same as on the SMB path: impacket sends no OS version; a real Windows client does. |
 | SEAL + KEY_EXCH | set | set | both negotiate key exchange and sealing |
 | Sealed REQUEST layout | sign whole PDU minus verifier; seal stub only | identical | **durable behavioral signal** — the NTLM2 "sign-all / seal-data" shape is the same in both runtimes |

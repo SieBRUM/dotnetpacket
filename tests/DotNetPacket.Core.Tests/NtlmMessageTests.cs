@@ -32,6 +32,23 @@ public class NtlmClientMessageTests
     }
 
     [Fact]
+    public void Negotiate_OffersBothUnicodeAndOem_ButType3StaysUnicodeOnly()
+    {
+        // A real Windows SSPI client advertises BOTH charset capabilities in the Type 1 NEGOTIATE
+        // (MS-NLMP 4.2.1: NTLMSSP_NEGOTIATE_OEM 0x2 alongside NTLMSSP_NEGOTIATE_UNICODE 0x1); impacket
+        // sets UNICODE only. We add OEM to the Type 1 flag word only — the Type 3 AUTHENTICATE flags
+        // (offset 60) keep the negotiated UNICODE-only charset, so OEM must NOT appear there.
+        uint type1Flags = BitConverter.ToUInt32(new NtlmClient().CreateNegotiate(), 12);
+        Assert.Equal(0x1u, type1Flags & 0x1u); // UNICODE
+        Assert.Equal(0x2u, type1Flags & 0x2u); // OEM
+
+        byte[] type3 = new NtlmClient().CreateAuthenticate(BuildChallenge(), "WORKGROUP", "labuser", "Passw0rd!").Message;
+        uint type3Flags = BitConverter.ToUInt32(type3, 60);
+        Assert.Equal(0x1u, type3Flags & 0x1u); // UNICODE still set
+        Assert.Equal(0x0u, type3Flags & 0x2u); // OEM NOT set on the AUTHENTICATE
+    }
+
+    [Fact]
     public void Authenticate_IsWellFormed_WithMic()
     {
         byte[] challenge = BuildChallenge();

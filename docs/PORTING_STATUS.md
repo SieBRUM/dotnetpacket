@@ -1902,3 +1902,16 @@ captures here (what differs, why, and whether it is detection-relevant).
   (303b020101633604000a01000a0100020100020100010100870b...); 359 tests pass. Validated live: get-adusers
   all prints defaultNamingContext = DC=lab,DC=local from the sealed probe, then returns the accounts.
   See docs/WIRE_DIFF.md (2026-12-18, LDAP RootDSE probe note).
+- **2026-12-18 — NTLM Type 1 NEGOTIATE offers NTLMSSP_NEGOTIATE_OEM (0x2), like Windows.** The NTLMSSP
+  NEGOTIATE (Type 1) now advertises both charset capabilities a real Windows SSPI client offers —
+  NEGOTIATE_UNICODE (0x1) and NEGOTIATE_OEM (0x2, per the MS-NLMP 4.2.1 worked example). impacket's
+  Type 1 (ntlm.py NTLMAuthNegotiate) sets UNICODE only, and we did too. Added OEM to the Type 1 flag
+  word only (NtlmClient.CreateNegotiate: type1Flags = Flags | NegotiateOem), leaving the persistent
+  Flags used by the Type 3 AUTHENTICATE unchanged — once the server selects UNICODE (always), the
+  negotiated charset is Unicode and the Type 3 keeps the agreed UNICODE-only word; whether a modern
+  Windows Type 3 re-asserts OEM is capture-dependent so we deliberately leave it off there. The Type 1
+  flag word becomes 0xe2888237 (SMB/DCERPC, KEY_EXCH on), Type 3 stays 0xe2888235. OEM is a capability
+  advertisement ignored once UNICODE is agreed, so auth/signing are unaffected. A unit test pins Type 1
+  has UNICODE+OEM and Type 3 keeps UNICODE without OEM; 360 tests pass. Validated live: smb2-login
+  AUTHENTICATED, rpc-samrdump (sealed DCERPC) enumerates, get-adcomputers (LDAP NTLM bind) enumerates.
+  See docs/WIRE_DIFF.md (2026-12-18, NTLMSSP_NEGOTIATE_OEM note).

@@ -144,10 +144,20 @@ public sealed class NtlmClient
             Flags |= NtlmNegotiateFlags.NegotiateSeal | NtlmNegotiateFlags.NegotiateKeyExchange;
         }
 
+        // NEGOTIATE_OEM (0x2) on the Type 1 only: a real Windows SSPI client advertises BOTH charset
+        // capabilities it supports — UNICODE and OEM — in the NEGOTIATE (the MS-NLMP 4.2.1 worked
+        // NEGOTIATE example carries NTLMSSP_NEGOTIATE_OEM). impacket's Type 1 sets UNICODE only (ntlm.py
+        // NTLMAuthNegotiate flags), so offering OEM here diverges from impacket toward Windows. It is a
+        // capability advertisement only: once the server selects UNICODE (which Samba/AD and Windows
+        // always do), OEM is ignored, so auth/signing are unaffected. We add it to the Type 1 flag word
+        // alone — not the persistent Flags used for the Type 3 AUTHENTICATE, whose negotiated flag word
+        // keeps the agreed UNICODE-only charset. The MIC over the remembered NEGOTIATE covers these bytes.
+        NtlmNegotiateFlags type1Flags = Flags | NtlmNegotiateFlags.NegotiateOem;
+
         var writer = new ByteWriter(ByteOrder.Little);
         writer.WriteBytes(Ntlm.Signature);
         writer.WriteUInt32(Ntlm.NegotiateMessage);
-        writer.WriteUInt32((uint)Flags);
+        writer.WriteUInt32((uint)type1Flags);
         WriteField(writer, 0, 40); // DomainName (empty)
         WriteField(writer, 0, 40); // Workstation (empty)
         writer.WriteBytes(Windows10Version);
