@@ -1313,6 +1313,31 @@ zero-fills alignment is a third-column item pending a Windows capture — tracke
 Full wire validation of the activation exchange is Windows-target-pending: the lab Samba DC serves no
 IObjectExporter/activator.
 
+### WMI request surface (wmiquery/wmiexec/dcomexec) — 2026-12-18
+
+Layer D puts the WMI/DCOM example commands on the wire up to the CIM-codec boundary. The three ORPC
+request stubs — `IWbemLevel1Login::NTLMLogin` (opnum 6), `IWbemServices::ExecQuery` (opnum 20),
+`IWbemServices::GetObject` (opnum 6) — are built with the same two deliberate, Windows-matching NDR
+divergences already applied across the DCERPC/DCOM surface: **sequential MIDL-style referent ids**
+(`0x00020000`, `+4`; impacket emits its own heap-ish numbering) and **`0x00` alignment pad** (impacket
+emits `0xAAAA`/filler). Known-answer tests (`WmiRequestTests`) assert each stub is **byte-for-byte
+identical to impacket v0.13.1 except exactly those referent/pad spans**. Everything protocol-dictated —
+the ORPCTHIS prefix (flags=0, COMVERSION 5.7), the LPWSTR/BSTR layouts (`//./root/cimv2`, `WQL` + the
+query text, `Win32_Process`), the flag/ctx NULLs — is reproduced exactly. The target interface IPID
+rides as the DCERPC ORPC object UUID (PFC_OBJECT_UUID), as every DCOM ORPC call requires.
+
+The behavioural signal for a SOC is unchanged by the referent/pad cosmetics: a WMI exec shows DCOM
+activation of `CLSID_WbemLevel1Login` on TCP/135 → OXID resolve → a sealed bind to `IWbemLevel1Login` at
+a dynamic port → `NTLMLogin` → `IWbemServices` calls; `dcomexec` instead activates
+`CLSID_MMC20.Application` for `IDispatch`. A detection keyed on that activation/ORPC sequence fires
+regardless of client runtime; one keyed on impacket's referent-id bytes does not.
+
+**Windows-target-pending (not yet on the wire):** the MS-WMIO encoded-CIM-object codec that decodes
+`IEnumWbemClassObject::Next` rows (wmiquery output) and builds the `Win32_Process::Create` /
+`ExecuteShellCommand` method in-params (wmiexec/dcomexec *execution*), plus the IDispatch/VARIANT codec.
+These are the large codecs with no lab oracle (Samba serves no WMI; no Windows target), tracked in
+PORTING_STATUS.md; the request/activation surface they sit on is ported and byte-checked.
+
 ## Signature-divergence audit (2026-11-15)
 
 A full sweep of `src/` for places where DotNetPacket could accidentally carry an

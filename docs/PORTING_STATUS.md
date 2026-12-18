@@ -2026,3 +2026,21 @@ captures here (what differs, why, and whether it is detection-relevant).
   live against the lab Samba DC it emits the IObjectExporter bind on TCP/135 and reports the clean
   rejection (ProviderRejection; Samba serves no DCOM), confirming the transport/bind path and generating
   the detection-research traffic. 396 tests pass. Full DCOM exec is Windows-target-pending.
+- **2026-12-18 — WMI request surface + wmiexec/wmiquery/dcomexec commands (Layer D).** The DCOM/WMI
+  example flow end-to-end up to the CIM codec boundary. WmiConstants carries the WMI CLSIDs/IIDs
+  (CLSID_WbemLevel1Login, IWbemLevel1Login/IWbemServices/IEnumWbemClassObject/IWbemClassObject) and the
+  opnums (NTLMLogin 6, ExecQuery 20, GetObject 6, ExecMethod 24, Next 4). WmiRequests builds the three
+  request stubs: NTLMLogin(//./root/cimv2) (LPWSTR resource + locale/ctx NULLs), ExecQuery (two BSTRs:
+  "WQL" + query), GetObject (BSTR path), each prefixed with ORPCTHIS (flags=0) and marshalled with clean
+  sequential Windows-style referent ids (0x00020000, +4) and 0x00 alignment pad — byte-for-byte impacket
+  except exactly those referent/pad spans (three known-answer tests assert this and round-trip
+  ParseReturnedInterface). DcomWmi.Login drives the full chain (NTLM-sealed activate WbemLevel1Login ->
+  ResolveOxid2 -> sealed-bind IWbemLevel1Login at the resolved endpoint -> NTLMLogin -> IWbemServices
+  IPID). New `wmiquery` (ExecQuery), `wmiexec` (GetObject Win32_Process), and `dcomexec` (activate
+  CLSID_MMC20.Application for IDispatch) commands; all three emit the authenticated activation on the
+  wire and, live against the lab, report the clean activator-bind ProviderRejection. 399 tests pass.
+  **Windows-target-pending:** the MS-WMIO encoded-CIM-object codec — decoding IEnumWbemClassObject::Next
+  rows (wmiquery output) and building the Win32_Process::Create / ExecuteShellCommand in-params
+  (wmiexec / dcomexec execution) — and the IDispatch/VARIANT codec. These are the large, unvalidatable
+  (no Windows target, no WMI on Samba) codecs; the request/activation surface they sit on is ported and
+  byte-checked. Third-column (real-Windows) capture is the remaining validation.

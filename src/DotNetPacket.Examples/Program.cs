@@ -2420,6 +2420,158 @@ switch (args[0])
         return 0;
     }
 
+    case "wmiquery":
+    {
+        // impacket examples/wmiquery.py: run a WQL query over WMI/DCOM. Flow: NTLM-sealed
+        // RemoteCreateInstance(CLSID_WbemLevel1Login) on the activator (TCP/135), resolve the OXID to a
+        // dynamic endpoint, NTLMLogin(//./root/cimv2) -> IWbemServices, then IWbemServices::ExecQuery
+        // (opnum 20) carrying the WQL text. The query returns an IEnumWbemClassObject; decoding the
+        // enumerated CIM objects (IEnumWbemClassObject::Next) needs the MS-WMIO encoded-object codec,
+        // which is Windows-target-pending (see docs/PORTING_STATUS.md). The lab Samba DC serves no DCOM
+        // activator, so the activator bind is rejected and the authenticated activation is still emitted.
+        string wqUsage = "usage: wmiquery <[domain/]user[:password]@host> <wql-query> [epm-port=135]";
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine(wqUsage);
+            return 2;
+        }
+
+        Creds wq = Creds.ResolveOrExit(args, 1, wqUsage);
+        string wqQuery = args[wq.NextIndex];
+        int wqPort = args.Length > wq.NextIndex + 1 ? int.Parse(args[wq.NextIndex + 1]) : 135;
+
+        try
+        {
+            Console.WriteLine($"[*] Activating WbemLevel1Login on {wq.Host} and logging in to {WmiConstants.RootCimV2} ...");
+            (DcerpcPipe wqPipe, Guid wqServices) = DcomWmi.Login(
+                wq.Host, wq.DomainOrEmpty, wq.User, wq.PasswordOrEmpty, wqPort);
+            Console.WriteLine($"[+] IWbemServices IPID {wqServices}");
+            Console.WriteLine($"[*] ExecQuery: {wqQuery}");
+            byte[] wqResp = wqPipe.Call(
+                WmiConstants.OpnumExecQuery, WmiRequests.BuildExecQuery(wqQuery), wqServices);
+            wqPipe.Close();
+            ObjRef? wqEnum = WmiRequests.ParseReturnedInterface(wqResp);
+            if (wqEnum?.Ipid is Guid wqEnumIpid)
+            {
+                Console.WriteLine($"[+] IEnumWbemClassObject IPID {wqEnumIpid}");
+            }
+
+            Console.WriteLine("[!] Enumerating rows (IEnumWbemClassObject::Next) needs the MS-WMIO CIM");
+            Console.WriteLine("    object codec, which is Windows-target-pending.");
+        }
+        catch (DcomNotSupportedException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+
+        return 0;
+    }
+
+    case "wmiexec":
+    {
+        // impacket examples/wmiexec.py: command execution via WMI/DCOM Win32_Process::Create. Flow as
+        // wmiquery, then IWbemServices::GetObject("Win32_Process") (opnum 6) to resolve the class, whose
+        // method is driven via IWbemServices::ExecMethod (opnum 24). Building the ExecMethod in-params
+        // (the "Create" method's CommandLine) needs the MS-WMIO encoded-object codec, which is
+        // Windows-target-pending; this command drives the activation + login + GetObject so the
+        // authenticated DCOM/WMI traffic is emitted for detection research. Lab-only exec.
+        string weUsage = "usage: wmiexec <[domain/]user[:password]@host> <command> [epm-port=135]";
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine(weUsage);
+            return 2;
+        }
+
+        Creds we = Creds.ResolveOrExit(args, 1, weUsage);
+        string weCommand = args[we.NextIndex];
+        int wePort = args.Length > we.NextIndex + 1 ? int.Parse(args[we.NextIndex + 1]) : 135;
+
+        try
+        {
+            Console.WriteLine($"[*] Activating WbemLevel1Login on {we.Host} and logging in to {WmiConstants.RootCimV2} ...");
+            (DcerpcPipe wePipe, Guid weServices) = DcomWmi.Login(
+                we.Host, we.DomainOrEmpty, we.User, we.PasswordOrEmpty, wePort);
+            Console.WriteLine($"[+] IWbemServices IPID {weServices}");
+            Console.WriteLine("[*] GetObject(Win32_Process)");
+            byte[] weResp = wePipe.Call(
+                WmiConstants.OpnumGetObject, WmiRequests.BuildGetObject("Win32_Process"), weServices);
+            wePipe.Close();
+            ObjRef? weObj = WmiRequests.ParseReturnedInterface(weResp);
+            if (weObj?.Ipid is Guid weObjIpid)
+            {
+                Console.WriteLine($"[+] Win32_Process class object IPID {weObjIpid}");
+            }
+
+            Console.WriteLine($"[!] Running '{weCommand}' via Win32_Process::Create (ExecMethod) needs the");
+            Console.WriteLine("    MS-WMIO CIM in-params codec, which is Windows-target-pending.");
+        }
+        catch (DcomNotSupportedException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+
+        return 0;
+    }
+
+    case "dcomexec":
+    {
+        // impacket examples/dcomexec.py: command execution through a DCOM application object (default
+        // MMC20.Application; also ShellWindows / ShellBrowserWindow). Flow: NTLM-sealed
+        // RemoteCreateInstance(CLSID_MMC20) on the activator (TCP/135) for IID_IDispatch, resolve the
+        // OXID. Invoking the object's method (MMC20.Application -> Document.ActiveView.ExecuteShellCommand
+        // via IDispatch::Invoke, opnum 6) needs the IDispatch/VARIANT codec, which is
+        // Windows-target-pending; this command drives the activation so the authenticated DCOM traffic
+        // is emitted for detection research. Lab-only exec.
+        string deUsage = "usage: dcomexec <[domain/]user[:password]@host> <command> [epm-port=135]";
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine(deUsage);
+            return 2;
+        }
+
+        Creds de = Creds.ResolveOrExit(args, 1, deUsage);
+        string deCommand = args[de.NextIndex];
+        int dePort = args.Length > de.NextIndex + 1 ? int.Parse(args[de.NextIndex + 1]) : 135;
+
+        try
+        {
+            Console.WriteLine($"[*] Activating MMC20.Application ({DcomConstants.CLSID_MMC20Application}) on {de.Host} ...");
+            DcerpcPipe deActivator = DcerpcPipe.OverTcp(de.Host, dePort);
+            DcerpcBindAck deAck = deActivator.BindAuthenticated(
+                DcomClient.ScmActivatorInterface, de.DomainOrEmpty, de.User, de.PasswordOrEmpty,
+                DcerpcAuthLevel.PacketPrivacy);
+            if (!deAck.Accepted)
+            {
+                deActivator.Close();
+                throw new DcomNotSupportedException(
+                    $"IRemoteSCMActivator bind rejected (result {deAck.Result}, reason {deAck.Reason}); " +
+                    "the target does not serve DCOM activation (not a Windows host?).");
+            }
+
+            ActivationResult deAct = DcomClient.CreateInstance(
+                deActivator, DcomConstants.CLSID_MMC20Application, DcomConstants.IID_IDispatch);
+            deActivator.Close();
+            Console.WriteLine($"[+] MMC20.Application activated; OXID 0x{deAct.Oxid:x16}");
+            if (deAct.InterfaceIpid is Guid deIpid)
+            {
+                Console.WriteLine($"[+] IDispatch IPID {deIpid}");
+            }
+
+            Console.WriteLine($"[!] Running '{deCommand}' via Document.ActiveView.ExecuteShellCommand");
+            Console.WriteLine("    (IDispatch::Invoke) needs the IDispatch/VARIANT codec, which is");
+            Console.WriteLine("    Windows-target-pending.");
+        }
+        catch (DcomNotSupportedException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+
+        return 0;
+    }
+
     case "rpcmap":
     {
         // impacket rpcmap.py: map which RPC interfaces are reachable at an endpoint.

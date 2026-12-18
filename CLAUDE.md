@@ -123,6 +123,19 @@ src/
     SmbPipeTransport.cs            #   ncacn_np: PDUs over an SMB2 named pipe (IPC$)
     TcpDcerpcTransport.cs          #   ncacn_ip_tcp: PDUs framed directly on a TCP socket (e.g. epmapper:135)
     DcerpcPipe.cs                  #   drives bind/sign-seal/call over an IDcerpcTransport
+  DotNetPacket.Protocols.Dcom/        # DCOM (MS-DCOM) activation + ORPC; the wmiexec/wmiquery/dcomexec substrate
+    DcomConstants.cs               #   interface IIDs / activation CLSIDs / OBJREF flags + MEOW (dcomrt) + MMC20/IDispatch
+    ComVersion.cs                  #   COMVERSION (5.7); OrpcThis.cs / OrpcThat.cs   #   ORPCTHIS/ORPCTHAT call headers
+    StdObjRef.cs / ObjRef.cs       #   STDOBJREF + OBJREF (MEOW: STANDARD/CUSTOM) parse/build
+    StringBinding.cs / SecurityBinding.cs / DualStringArray.cs #  OR bindings (string + security) + DUALSTRINGARRAY
+    MInterfacePointer.cs / TypeSerialization1.cs #  MInterfacePointer + TypeSerialization1 (CommonTypeHeader/PrivateHeader)
+    ActivationProperties.cs        #   RemoteCreateInstance activation blob (InstantiationInfo..ScmRequestInfo) + response parse
+    DcomActivator.cs               #   IRemoteSCMActivator::RemoteCreateInstance request builder (opnum 4)
+    ObjectExporter.cs              #   IObjectExporter ServerAlive2 (opnum 5) + ResolveOxid2 (opnum 4)
+    ActivationResult.cs            #   parsed activation reply: OXID + interface IPID + OR bindings
+    DcomClient.cs                  #   bind-activate-resolve orchestration + ServerAlive2 liveness (dcom-ping)
+    WmiConstants.cs                #   WMI CLSIDs/IIDs/opnums (WbemLevel1Login/IWbemServices) + //./root/cimv2 + WQL
+    WmiRequests.cs                 #   IWbemLevel1Login::NTLMLogin (6) + IWbemServices::ExecQuery (20)/GetObject (6) request builders
   DotNetPacket.Protocols.Ldap/        # LDAP (RFC 4511) bind + search over TCP
     LdapResultCode.cs              #   bind result codes (strongerAuthRequired, saslBindInProgress)
     LdapConnection.cs              #   BER LDAPMessage: GSS-SPNEGO NTLM sign+seal bind (NtlmBind, the default recon bind) + signing probe + simple bind (-ldap-simple-bind / -ldaps) + search + add/modify/delete
@@ -187,6 +200,7 @@ src/
     Program.cs                     #   command dispatcher + sample commands
     GlobalOptions.cs               #   impacket-style global flags: -hashes (pass-the-hash), -aesKey (AES overpass-the-hash), -no-pass, -k (Kerberos; probes KDC, prefers AES-256), -ccache/KRB5CCNAME (use a saved TGT), -save-ccache, -dc-ip, -target-ip, -ldaps (LDAP over TLS/636), -ldap-simple-bind (force cleartext LDAP bind instead of the default NTLM sign+seal bind), -smb3-seal (SMB3 encryption), -client-guid (pin the stable SMB2 ClientGuid), -proxy, -verbose/-v + -debug (wire trace: per-message summaries / hex dumps on stderr, every command)
     LdapAuth.cs                    #   LDAP connect+bind helper: default GSS-SPNEGO NTLM sign+seal bind (realistic; was cleartext simple bind), -ldap-simple-bind forces cleartext, -ldaps TLS simple bind, or -k Kerberos GSS-SPNEGO bind for ldap/<host> + GSS sealing (mutual auth -> AP-REP acceptor subkey)
+    DcomWmi.cs                     #   wmiquery/wmiexec DCOM flow: activate WbemLevel1Login -> ResolveOxid2 -> sealed IWbemLevel1Login -> NTLMLogin -> IWbemServices
 tests/
   DotNetPacket.Core.Tests/            # xUnit tests (round-trip + known-bytes)
 docs/
@@ -283,6 +297,9 @@ dotnet run --project src/DotNetPacket.Examples -- ldap-signing <lab-host> <domai
 dotnet run --project src/DotNetPacket.Examples -- rpc-dump-tcp <lab-host> [port]   # DCERPC over TCP (ncacn_ip_tcp)
 dotnet run --project src/DotNetPacket.Examples -- rpcmap <lab-host> [port=135]   # rpcmap: mgmt inq_if_ids + brute-bind scan of well-known interface UUIDs
 dotnet run --project src/DotNetPacket.Examples -- dcom-ping <host> [port=135]   # DCOM IObjectExporter::ServerAlive2 liveness probe (the wmiexec/wmiquery/dcomexec substrate; needs a Windows target)
+dotnet run --project src/DotNetPacket.Examples -- wmiquery <target> <wql-query> [epm-port=135]   # wmiquery: WMI/DCOM ExecQuery (activate WbemLevel1Login -> NTLMLogin -> IWbemServices::ExecQuery; CIM row decode is Windows-target-pending)
+dotnet run --project src/DotNetPacket.Examples -- wmiexec <target> <command> [epm-port=135]   # wmiexec: WMI/DCOM Win32_Process::Create exec (activate + login + GetObject Win32_Process; ExecMethod CIM in-params Windows-target-pending; lab-only)
+dotnet run --project src/DotNetPacket.Examples -- dcomexec <target> <command> [epm-port=135]   # dcomexec: DCOM MMC20.Application exec (activate CLSID_MMC20 for IDispatch; ExecuteShellCommand invoke Windows-target-pending; lab-only)
 dotnet run --project src/DotNetPacket.Examples -- rpc-getarch <lab-host> [port]    # architecture via NDR64 two-context bind
 dotnet run --project src/DotNetPacket.Examples -- rpc-epm-map <lab-host> [interface] [port]  # endpoint mapper ept_map
 dotnet run --project src/DotNetPacket.Examples -- rpc-samr-tcp <target>  # ept_map -> sealed samr over TCP

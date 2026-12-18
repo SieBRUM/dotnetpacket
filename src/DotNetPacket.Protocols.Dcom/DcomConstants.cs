@@ -18,6 +18,12 @@ public static class DcomConstants
     public static readonly Guid IID_IUnknown = new("00000000-0000-0000-c000-000000000046");
     public static readonly Guid IID_IClassFactory = new("00000001-0000-0000-c000-000000000046");
 
+    /// <summary>IDispatch (OLE automation) IID — the interface dcomexec drives for ExecuteShellCommand.</summary>
+    public static readonly Guid IID_IDispatch = new("00020400-0000-0000-c000-000000000046");
+
+    /// <summary>MMC20.Application CLSID — dcomexec's default DCOM exec object (impacket dcomexec.py).</summary>
+    public static readonly Guid CLSID_MMC20Application = new("49b2791a-b1ae-4c90-9b8e-e860ba07f889");
+
     // --- activation-property CLSIDs --------------------------------------------------------------
     public static readonly Guid CLSID_InstantiationInfo = new("000001ab-0000-0000-c000-000000000046");
     public static readonly Guid CLSID_ActivationContextInfo = new("000001a5-0000-0000-c000-000000000046");
