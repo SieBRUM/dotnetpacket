@@ -3201,6 +3201,56 @@ switch (args[0])
         }
     }
 
+    case "mssql-query":
+    {
+        // mssqlclient.py: after login, run a T-SQL statement via SQL_BATCH (packet type 1). Cleartext
+        // path (TLS login SQL-target-pending). The batch carries the ALL_HEADERS transaction descriptor
+        // a real TDS 7.2+ client sends — divergent from impacket's default 7.x omission (see WIRE_DIFF).
+        // Full COLMETADATA/ROW decode is SQL-target-pending (no SQL server in the lab).
+        const string qUsage = "usage: mssql-query <[domain/]user[:password]@host> <sql> [database=master] [port=1433]";
+        Creds _c = Creds.ResolveOrExit(args, 1, qUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        if (ci >= args.Length) { Console.Error.WriteLine(qUsage); return 2; }
+        string sql = args[ci++];
+        string database = args.Length > ci ? args[ci++] : "master";
+        int port = args.Length > ci ? int.Parse(args[ci]) : 1433;
+
+        TdsLogin7 qlogin = TdsLogin7.ForClient(Environment.MachineName, ".Net SqlClient Data Provider", host, database);
+        qlogin.ClientPid = (uint)Environment.ProcessId;
+        qlogin.UserName = user;
+        qlogin.Password = password;
+
+        try
+        {
+            using TdsClient tds = TdsClient.Connect(host, port);
+            Console.WriteLine($"Connected to {host}:{port} (TDS).");
+            tds.PreLogin((uint)Environment.ProcessId);
+            TdsReply loginReply = tds.Login(qlogin);
+            if (!loginReply.Success)
+            {
+                Console.Error.WriteLine($"Login failed: {loginReply.FirstError ?? "no LOGINACK"}");
+                return 1;
+            }
+
+            Console.WriteLine($"Running SQL_BATCH: {sql}");
+            TdsReply reply = tds.Query(sql);
+            foreach (TdsMessageToken m in reply.Messages)
+            {
+                Console.WriteLine($"  [{(m.IsError ? "ERROR" : "INFO")}] {m.Number} (class {m.Class}): {m.Message}");
+            }
+
+            Console.WriteLine("  (row/column decode is SQL-target-pending; the batch was emitted on the wire.)");
+            return 0;
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or TimeoutException or EndOfStreamException or IOException or AggregateException)
+        {
+            string msg = ex is AggregateException agg ? agg.InnerException?.Message ?? ex.Message : ex.Message;
+            Console.Error.WriteLine($"Could not run the query on {host}:{port} ({msg}).");
+            return 1;
+        }
+    }
+
     case "rpc-services":
     {
         // List the installed services via svcctl REnumServicesStatusW (the impacket

@@ -198,7 +198,8 @@ src/
     TdsLogin7.cs                   #   LOGIN7 (mssqlclient login): offset/length table + password obfuscation; realistic divergences (TDS 7.4 not 7.1, stable non-01:02:03:04:05:06 ClientId; see WIRE_DIFF)
     TdsOptionFlags2.cs             #   LOGIN7 OptionFlags2 bits (INIT_LANG_FATAL/ODBC_ON/INTEGRATED_SECURITY_ON)
     TdsReply.cs                    #   LOGIN response token walk: LOGINACK (success) + ERROR/INFO messages (parseReply)
-    TdsClient.cs                   #   TDS packet framing over TCP/1433 (impacket tds.MSSQL) + Login (PRELOGIN -> LOGIN7 -> reply)
+    TdsSqlBatch.cs                 #   SQL_BATCH body: ALL_HEADERS transaction descriptor + UTF-16LE SQL (impacket omits ALL_HEADERS on 7.x; see WIRE_DIFF)
+    TdsClient.cs                   #   TDS packet framing over TCP/1433 (impacket tds.MSSQL) + Login (PRELOGIN -> LOGIN7 -> reply) + Query (SQL_BATCH)
   DotNetPacket.Examples/              # CLI, the impacket examples/ equivalent
     Program.cs                     #   command dispatcher + sample commands
     GlobalOptions.cs               #   impacket-style global flags: -hashes (pass-the-hash), -aesKey (AES overpass-the-hash), -no-pass, -k (Kerberos; probes KDC, prefers AES-256), -ccache/KRB5CCNAME (use a saved TGT), -save-ccache, -dc-ip, -target-ip, -ldaps (LDAP over TLS/636), -ldap-simple-bind (force cleartext LDAP bind instead of the default NTLM sign+seal bind), -smb3-seal (SMB3 encryption), -client-guid (pin the stable SMB2 ClientGuid), -proxy, -verbose/-v + -debug (wire trace: per-message summaries / hex dumps on stderr, every command)
@@ -326,6 +327,7 @@ dotnet run --project src/DotNetPacket.Examples -- describe-ticket <file.ccache|f
 dotnet run --project src/DotNetPacket.Examples -- ticket-converter <input.kirbi|input.ccache> <output>   # ticketConverter: kirbi <-> ccache (offline)
 dotnet run --project src/DotNetPacket.Examples -- mssql-cbt <lab-host> [port]   # checkMSSQLStatus: TDS PRELOGIN encryption posture (channel-binding precondition)
 dotnet run --project src/DotNetPacket.Examples -- mssql-login <[domain/]user[:password]@host> [database=master] [port=1433]   # mssqlclient: PRELOGIN -> TDS7 LOGIN7 (SQL auth) -> LOGINACK/ERROR; cleartext path (TLS login SQL-target-pending)
+dotnet run --project src/DotNetPacket.Examples -- mssql-query <[domain/]user[:password]@host> <sql> [database=master] [port=1433]   # mssqlclient: login + SQL_BATCH (ALL_HEADERS transaction descriptor like a real client); row decode SQL-target-pending
 dotnet run --project src/DotNetPacket.Examples -- dacledit <read|write|remove|backup|restore> <target> <target> [principal] [rights] [ace-type] [file]   # dacledit: read/edit an object's DACL (lab)
 dotnet run --project src/DotNetPacket.Examples -- owneredit <read|write> <target> <target> [new-owner]   # owneredit: read/set an object's owner (lab)
 dotnet run --project src/DotNetPacket.Examples -- rbcd <read|write|remove|flush> <target> <delegate-to> [delegate-from]   # rbcd: msDS-AllowedToActOnBehalfOfOtherIdentity (lab)

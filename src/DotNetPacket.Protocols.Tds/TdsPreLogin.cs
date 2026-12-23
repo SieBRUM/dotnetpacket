@@ -5,6 +5,7 @@ namespace DotNetPacket.Protocols.Tds;
 /// <summary>TDS packet types (MS-TDS 2.2.3.1.1) and PRELOGIN encryption values.</summary>
 public static class TdsConstants
 {
+    public const byte SqlBatch = 0x01;
     public const byte PreLogin = 0x12;
     public const byte Login7 = 0x10;
     public const byte Sspi = 0x11;

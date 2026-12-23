@@ -47,6 +47,17 @@ public sealed class TdsClient : IDisposable
         return TdsReply.Parse(ReceivePacket());
     }
 
+    /// <summary>
+    /// Runs a T-SQL statement via a SQL_BATCH (packet type 1) and returns the parsed response tokens
+    /// (DONE/ERROR/INFO). Port of impacket's <c>MSSQL.batch</c>. Full COLMETADATA/ROW decode is
+    /// SQL-target-pending (no SQL server in the lab); the batch is emitted on the wire for diffing.
+    /// </summary>
+    public TdsReply Query(string sql)
+    {
+        SendPacket(TdsConstants.SqlBatch, TdsSqlBatch.Build(sql));
+        return TdsReply.Parse(ReceivePacket());
+    }
+
     /// <summary>Frames and sends one TDS packet (single-packet message, EOM set).</summary>
     public void SendPacket(byte type, byte[] payload)
     {

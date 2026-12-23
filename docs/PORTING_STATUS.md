@@ -2105,3 +2105,11 @@ captures here (what differs, why, and whether it is detection-relevant).
   impacket. Faithful read-only recon; no divergence. New command rpc-rightholders. 417 tests pass.
   (Note: srvsvc NetrShareGetInfo was scoped out — this Samba AD DC returns rpc_x_bad_stub_data on every
   level to stock impacket too, so there is no working oracle to port against.)
+- **2026-12-23 — TDS SQL_BATCH + mssql-query (mssqlclient query leg).** Completes the mssqlclient flow
+  past login with the SQL_BATCH message (packet type 1): `TdsSqlBatch.Build` emits the ALL_HEADERS
+  TRANSACTION_DESCRIPTOR stream header + the UTF-16LE/CRLF SQL text, byte-exact vs impacket's
+  `_build_batch_data` (TDS-8.0 path). New command mssql-query logs in (SQL auth, cleartext) and sends
+  the batch, reporting the DONE/ERROR/INFO reply tokens. One realism divergence (see WIRE_DIFF): a real
+  TDS 7.2+ client always prepends ALL_HEADERS to a SQL_BATCH, which stock impacket's default 7.x path
+  omits. COLMETADATA/ROW decode is SQL-target-pending (no SQL server in the lab); the batch is emitted
+  on the wire for diffing. 419 tests pass.
