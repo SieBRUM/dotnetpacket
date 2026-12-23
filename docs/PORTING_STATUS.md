@@ -2139,3 +2139,10 @@ captures here (what differs, why, and whether it is detection-relevant).
   Runs over the default NTLM sign+seal bind (the sealer wraps/unwraps transparently). Byte-validated
   offline against a hand-encoded response and live against the lab (u:LAB\Administrator). Faithful
   read-only recon; no wire divergence. New command ldap-whoami. 424 tests pass.
+- **2026-12-23 — netlogon DsrGetDcNameEx2 (account-aware DC locator).** Adds the opnum-34 form that
+  finds a DC able to service a given account (AccountName + AllowableAccountControlBits) — the nltest
+  `/dsgetdc` with an account. Reuses the DOMAIN_CONTROLLER_INFOW parser (covered by NrpcDcLocatorTests)
+  and live-validated against the lab (lab.local + Administrator -> DC \\VM). rpc-dclocator now takes an
+  optional [account] that switches Ex->Ex2. Faithful read-only recon; no divergence.
+  (SamrGetAliasMembership was scoped out: stock impacket faults with rpc_x_bad_stub_data against this
+  Samba AD DC, so there is no working oracle to port against.) 424 tests pass.

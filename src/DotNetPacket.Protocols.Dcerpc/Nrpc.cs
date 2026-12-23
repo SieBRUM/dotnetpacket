@@ -20,9 +20,10 @@ public sealed record DomainControllerInfo(
 public static class Nrpc
 {
     private const ushort OpnumDsrGetDcNameEx = 27;
+    private const ushort OpnumDsrGetDcNameEx2 = 34;
 
     /// <summary>
-    /// DsrGetDcNameEx (opnum 34): locate the DC for <paramref name="domainName"/> (e.g. a FQDN like
+    /// DsrGetDcNameEx (opnum 27): locate the DC for <paramref name="domainName"/> (e.g. a FQDN like
     /// <c>lab.local</c>). ComputerName/DomainGuid/SiteName are sent NULL and Flags 0, matching nltest's
     /// default locate. Returns the parsed DOMAIN_CONTROLLER_INFOW and the NET_API_STATUS.
     /// </summary>
@@ -36,6 +37,26 @@ public static class Nrpc
         ndr.WriteUInt32(0);                  // SiteName (unique ptr, NULL)
         ndr.WriteUInt32(flags);              // Flags
         return ParseGetDcNameEx(pipe.Call(OpnumDsrGetDcNameEx, ndr.ToArray()));
+    }
+
+    /// <summary>
+    /// DsrGetDcNameEx2 (opnum 34): the account-aware DC locator — finds a DC that can service
+    /// <paramref name="accountName"/> (filtered by <paramref name="allowableAccountControlBits"/>) in
+    /// <paramref name="domainName"/>. Port of impacket's <c>hDsrGetDcNameEx2</c>; the form nltest uses
+    /// with an account. Response is the same DOMAIN_CONTROLLER_INFOW as DsrGetDcNameEx.
+    /// </summary>
+    public static (DomainControllerInfo? Info, uint Status) GetDcNameEx2(
+        DcerpcPipe pipe, string domainName, string? accountName = null, uint allowableAccountControlBits = 0, uint flags = 0)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteUInt32(0);                         // ComputerName (unique ptr, NULL)
+        ndr.WriteUniqueString(accountName);          // AccountName (NULL -> no referent)
+        ndr.WriteUInt32(allowableAccountControlBits);// AllowableAccountControlBits
+        ndr.WriteUniqueString(domainName);           // DomainName
+        ndr.WriteUInt32(0);                         // DomainGuid (unique ptr, NULL)
+        ndr.WriteUInt32(0);                         // SiteName (unique ptr, NULL)
+        ndr.WriteUInt32(flags);                     // Flags
+        return ParseGetDcNameEx(pipe.Call(OpnumDsrGetDcNameEx2, ndr.ToArray()));
     }
 
     /// <summary>
