@@ -1783,6 +1783,51 @@ switch (args[0])
         return 0;
     }
 
+    case "ldap-rootdse":
+    {
+        // The RootDSE (base "", scope base) — the first LDAP recon step: naming contexts, DNS host
+        // name, functional levels, supported controls/SASL mechanisms. Operational attributes are not
+        // returned by "*", so they are requested explicitly. Read-only; no divergence.
+        const string rdUsage = "usage: ldap-rootdse <domain-fqdn/user[:password]@host> [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, rdUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(rdUsage); return 2; }
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 389;
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        string[] attrs =
+        {
+            "*", "supportedLDAPVersion", "supportedControl", "supportedSASLMechanisms",
+            "supportedCapabilities", "namingContexts", "defaultNamingContext", "rootDomainNamingContext",
+            "configurationNamingContext", "schemaNamingContext", "dnsHostName", "serverName",
+            "ldapServiceName", "domainFunctionality", "forestFunctionality", "domainControllerFunctionality",
+            "currentTime", "highestCommittedUSN", "isGlobalCatalogReady",
+        };
+        IReadOnlyList<SearchEntry> entries = ldap.Search(
+            string.Empty, LdapFilter.PresentOf("objectClass"), attrs, scope: LdapSearchScope.BaseObject);
+
+        Console.WriteLine($"RootDSE of {host}:");
+        foreach (SearchEntry e in entries)
+        {
+            foreach (SearchAttribute a in e.Attributes)
+            {
+                foreach (byte[] v in a.Values)
+                {
+                    Console.WriteLine($"  {a.Type}: {System.Text.Encoding.UTF8.GetString(v)}");
+                }
+            }
+        }
+
+        return 0;
+    }
+
     case "get-adcomputers":
     {
         // GetADComputers.py: LDAP-search a DC for all computer objects and print

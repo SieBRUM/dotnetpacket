@@ -304,6 +304,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-changepw <target> <newpass
 dotnet run --project src/DotNetPacket.Examples -- smb-ntlminfo <lab-host> [port]   # DumpNTLMInfo: host/OS/DNS names from the NTLM handshake (no creds)
 dotnet run --project src/DotNetPacket.Examples -- badsuccessor <search|add|delete|modify> <target> [dmsa] [target-ou] [target]   # BadSuccessor dMSA (lab)
 dotnet run --project src/DotNetPacket.Examples -- ldap-whoami <domain-fqdn/user[:password]@host> [port]   # RFC 4532 LDAP "Who am I?" extended op (authzId of the bound identity)
+dotnet run --project src/DotNetPacket.Examples -- ldap-rootdse <domain-fqdn/user[:password]@host> [port]   # RootDSE dump: naming contexts, DNS host, functional levels, supported controls/SASL
 dotnet run --project src/DotNetPacket.Examples -- get-adcomputers <target> [port]   # GetADComputers: LDAP search for computer objects
 dotnet run --project src/DotNetPacket.Examples -- get-adusers <target> [all] [port]   # GetADUsers: LDAP search for user accounts
 dotnet run --project src/DotNetPacket.Examples -- get-laps <target> [computer] [port]   # GetLAPSPassword: LDAP search for LAPS passwords

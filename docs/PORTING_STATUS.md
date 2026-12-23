@@ -2146,3 +2146,9 @@ captures here (what differs, why, and whether it is detection-relevant).
   optional [account] that switches Ex->Ex2. Faithful read-only recon; no divergence.
   (SamrGetAliasMembership was scoped out: stock impacket faults with rpc_x_bad_stub_data against this
   Samba AD DC, so there is no working oracle to port against.) 424 tests pass.
+- **2026-12-23 — ldap-rootdse (RootDSE dump).** The first LDAP recon step: a base-scoped search of the
+  RootDSE for naming contexts, DNS host name, functional levels and supported controls/SASL mechanisms
+  (operational attributes requested explicitly, since "*" omits them). A composition over the
+  already-tested Search path — no new wire decode. Live-validated against the lab (defaultNamingContext
+  DC=lab,DC=local, dnsHostName vm.lab.local, SASL GSS-SPNEGO/GSSAPI). Faithful read-only recon; no
+  divergence. New command ldap-rootdse. 424 tests pass.
