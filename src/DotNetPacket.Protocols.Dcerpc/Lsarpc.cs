@@ -59,6 +59,7 @@ public static class Lsarpc
     private const ushort LangIdEnUs = 0x0409;
     private const ushort OpnumLsarEnumerateAccountsWithUserRight = 35;
     private const ushort OpnumLsarEnumerateAccountRights = 36;
+    private const ushort OpnumLsarGetUserName = 45;
     private const ushort OpnumLsarOpenPolicy2 = 44;
     private const ushort OpnumLsarQueryInformationPolicy2 = 46;
 
@@ -392,6 +393,48 @@ public static class Lsarpc
         }
 
         return FormatSid(revision, authority, subs);
+    }
+
+    /// <summary>
+    /// LsarGetUserName (opnum 45): the security principal the caller is authenticated as on the target —
+    /// an LSA "whoami". Port of impacket's <c>hLsarGetUserName</c>. The request is three NULL unique
+    /// pointers (SystemName + the [in,out] UserName/DomainName inners); the response returns two
+    /// referenced RPC_UNICODE_STRINGs (user, domain) + NTSTATUS.
+    /// </summary>
+    public static (string User, string Domain, uint Status) GetUserName(DcerpcPipe pipe)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteUInt32(0);   // SystemName (unique ptr, NULL — this server)
+        ndr.WriteUInt32(0);   // *UserName   (unique ptr, NULL — no input name)
+        ndr.WriteUInt32(0);   // *DomainName (unique ptr, NULL — no input name)
+        return ParseGetUserName(pipe.Call(OpnumLsarGetUserName, ndr.ToArray()));
+    }
+
+    /// <summary>
+    /// Parses an LsarGetUserName response: UserName + DomainName as referenced RPC_UNICODE_STRINGs,
+    /// then the NTSTATUS. Exposed for tests / offline analysis.
+    /// </summary>
+    public static (string User, string Domain, uint Status) ParseGetUserName(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        string user = ReadReferencedUnicodeString(reader);
+        string domain = ReadReferencedUnicodeString(reader);
+        uint status = reader.ReadUInt32();   // ErrorCode (NTSTATUS)
+        return (user, domain, status);
+    }
+
+    /// <summary>Reads a unique pointer to an RPC_UNICODE_STRING (header + conformant-varying buffer), or "" if NULL.</summary>
+    private static string ReadReferencedUnicodeString(NdrReader reader)
+    {
+        if (reader.ReadReferent() == 0)
+        {
+            return string.Empty;
+        }
+
+        reader.ReadUInt16();                  // Length (bytes)
+        reader.ReadUInt16();                  // MaximumLength
+        uint bufRef = reader.ReadReferent();  // Buffer pointer
+        return bufRef != 0 ? reader.ReadConformantVaryingString() : string.Empty;
     }
 
     /// <summary>LsarClose (opnum 0): release a policy handle.</summary>

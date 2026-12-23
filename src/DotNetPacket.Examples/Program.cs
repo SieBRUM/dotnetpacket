@@ -4284,6 +4284,45 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-whoami":
+    {
+        // lsarpc LsarGetUserName: the principal the target sees us authenticated as — an LSA "whoami"
+        // (handy to confirm pass-the-hash/Kerberos identity against what the server resolved).
+        const string wiUsage = "usage: rpc-whoami <[domain/]user[:password]@host> [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, wiUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Lsarpc.Pipe);
+        pipe.Bind(DcerpcInterface.Lsarpc);
+
+        (string whoUser, string whoDomain, uint status) = Lsarpc.GetUserName(pipe);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        if (status != 0)
+        {
+            Console.Error.WriteLine($"LsarGetUserName failed: 0x{status:X8}");
+            return 1;
+        }
+
+        string who = string.IsNullOrEmpty(whoDomain) ? whoUser : $"{whoDomain}\\{whoUser}";
+        Console.WriteLine($"{host} sees you as: {who}");
+        return 0;
+    }
+
     case "rpc-privlookup":
     {
         // Resolve a privilege name <-> its LUID via lsarpc LsarLookupPrivilegeValue (opnum 31)

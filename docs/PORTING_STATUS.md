@@ -2113,3 +2113,9 @@ captures here (what differs, why, and whether it is detection-relevant).
   TDS 7.2+ client always prepends ALL_HEADERS to a SQL_BATCH, which stock impacket's default 7.x path
   omits. COLMETADATA/ROW decode is SQL-target-pending (no SQL server in the lab); the batch is emitted
   on the wire for diffing. 419 tests pass.
+- **2026-12-23 — lsarpc LsarGetUserName + rpc-whoami (LSA whoami).** Returns the principal the target
+  resolves the caller to (MS-LSAD opnum 45) — a quick way to confirm which identity a pass-the-hash or
+  Kerberos login landed as. Request is three NULL unique pointers; the referenced-RPC_UNICODE_STRING
+  response parser is byte-validated offline against a real Samba reply (odd-length buffer + 4-byte
+  realignment before the DomainName pointer) and live against the lab (LAB\Administrator). Faithful
+  read-only recon; no divergence. New command rpc-whoami. 420 tests pass.
