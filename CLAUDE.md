@@ -104,7 +104,7 @@ src/
     DcerpcSecTrailer.cs            #   8-byte auth verifier header (sec_trailer)
     DcerpcRequest.cs               #   REQUEST / RESPONSE / FAULT PDUs (+ sign/seal path)
     Ndr/NdrWriter.cs / NdrReader.cs #  NDR marshalling (alignment, referents, handles, strings)
-    Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrSessionEnum (session recon) + NetrServerGetInfo (levels 101 + 102)
+    Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrSessionEnum (session recon) + NetrServerGetInfo (levels 101 + 102) + NetrRemoteTOD (server clock / Kerberos skew)
     Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon) + NetrWkstaUserEnum (logged-on users; netview/enum4linux)
     Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights + accounts-with-right (reverse) + GetUserName (LSA whoami)
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2 (name->SID)
@@ -265,6 +265,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-hostinfo <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-loggedon <target>   # netview/enum4linux: wkssvc NetrWkstaUserEnum level 1 (interactively logged-on users)
 dotnet run --project src/DotNetPacket.Examples -- machine-role <target> [port]   # machine_role (MS-DSSP): host role + primary-domain details
 dotnet run --project src/DotNetPacket.Examples -- rpc-srvinfo <target>   # srvsvc NetrServerGetInfo level 102 (server tunables)
+dotnet run --project src/DotNetPacket.Examples -- rpc-remotetime <target>   # srvsvc NetrRemoteTOD (server clock; Kerberos clock-skew probe)
 dotnet run --project src/DotNetPacket.Examples -- rpc-lsa <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-privs <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-accountrights <target> <sid>   # LsarEnumerateAccountRights (rights granted to a SID)

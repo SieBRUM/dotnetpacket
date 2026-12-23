@@ -2127,3 +2127,8 @@ captures here (what differs, why, and whether it is detection-relevant).
   against the lab: lab.local -> DC \\VM / \\127.0.0.1, forest lab.local, site Default-First-Site-Name,
   flags 0x800013FD, matching impacket. Faithful read-only recon; no wire divergence. New command
   rpc-dclocator. 421 tests pass.
+- **2026-12-23 — srvsvc NetrRemoteTOD + rpc-remotetime (server clock).** The TIME_OF_DAY_INFO probe
+  (MS-SRVS opnum 28) Kerberos tooling runs to detect clock skew before an AS/TGS exchange. The parser
+  (referent + 12 DWORDs + NTSTATUS) is byte-validated offline against a real Samba reply and live
+  against the lab (2026-12-23 13:4x UTC, timezone 0, weekday 3), matching impacket. Faithful read-only
+  recon; no divergence. New command rpc-remotetime. 422 tests pass.

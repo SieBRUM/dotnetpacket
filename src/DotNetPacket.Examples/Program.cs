@@ -4323,6 +4323,45 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-remotetime":
+    {
+        // srvsvc NetrRemoteTOD: the server's current clock — the clock-skew probe Kerberos tooling runs
+        // before an AS/TGS exchange. Read-only recon.
+        const string rtUsage = "usage: rpc-remotetime <[domain/]user[:password]@host> [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, rtUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Srvsvc.Pipe);
+        pipe.Bind(DcerpcInterface.Srvsvc);
+
+        (RemoteTimeOfDay? tod, uint status) = Srvsvc.NetrRemoteTOD(pipe);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        if (status != 0 || tod is null)
+        {
+            Console.Error.WriteLine($"NetrRemoteTOD failed: 0x{status:X8}");
+            return 1;
+        }
+
+        Console.WriteLine($"Remote time on {host} (UTC): {tod.Year:D4}-{tod.Month:D2}-{tod.Day:D2} {tod.Hours:D2}:{tod.Minutes:D2}:{tod.Seconds:D2}");
+        Console.WriteLine($"  elapsed since epoch: {tod.ElapsedSeconds}s   timezone: {tod.TimezoneMinutes} min west of UTC   weekday: {tod.Weekday}");
+        return 0;
+    }
+
     case "rpc-dclocator":
     {
         // nltest-style DC locator via MS-NRPC DsrGetDcNameEx over the \netlogon pipe: resolve a domain

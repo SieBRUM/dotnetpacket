@@ -61,11 +61,68 @@ public sealed record ServerInfo102(
 /// <c>dcerpc.v5.srvs</c> needed for recon — share enumeration and server info.
 /// The pipe must already be bound to the srvsvc interface.
 /// </summary>
+/// <summary>
+/// A TIME_OF_DAY_INFO record (MS-SRVS 2.2.4.95): the server's current clock, as returned by
+/// NetrRemoteTOD. The timezone is minutes west of UTC; ElapsedSeconds is seconds since 1970-01-01 UTC.
+/// </summary>
+public sealed record RemoteTimeOfDay(
+    uint ElapsedSeconds,
+    uint Hours,
+    uint Minutes,
+    uint Seconds,
+    int TimezoneMinutes,
+    uint Day,
+    uint Month,
+    uint Year,
+    uint Weekday);
+
 public static class Srvsvc
 {
     private const ushort OpnumNetrShareEnum = 15;
     private const ushort OpnumNetrServerGetInfo = 21;
     private const ushort OpnumNetrSessionEnum = 12;
+    private const ushort OpnumNetrRemoteTOD = 28;
+
+    /// <summary>
+    /// NetrRemoteTOD (opnum 28): the server's current time of day (MS-SRVS 3.1.4.21). A real client
+    /// (and Kerberos tooling) uses it to detect clock skew before an AS/TGS exchange. Port of impacket's
+    /// <c>hNetrRemoteTOD</c>. ServerName is sent NULL.
+    /// </summary>
+    public static (RemoteTimeOfDay? Tod, uint Status) NetrRemoteTOD(DcerpcPipe pipe)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteUInt32(0);   // ServerName (unique ptr, NULL)
+        return ParseRemoteTod(pipe.Call(OpnumNetrRemoteTOD, ndr.ToArray()));
+    }
+
+    /// <summary>
+    /// Parses a NetrRemoteTOD response: a unique pointer to TIME_OF_DAY_INFO (12 DWORDs) + NTSTATUS.
+    /// Exposed for tests / offline analysis.
+    /// </summary>
+    public static (RemoteTimeOfDay? Tod, uint Status) ParseRemoteTod(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        if (reader.ReadReferent() == 0)   // BufferPtr
+        {
+            return (null, reader.ReadUInt32());
+        }
+
+        uint elapsed = reader.ReadUInt32();  // tod_elapsedt
+        reader.ReadUInt32();                 // tod_msecs
+        uint hours = reader.ReadUInt32();    // tod_hours
+        uint mins = reader.ReadUInt32();     // tod_mins
+        uint secs = reader.ReadUInt32();     // tod_secs
+        reader.ReadUInt32();                 // tod_hunds
+        int tz = (int)reader.ReadUInt32();   // tod_timezone (minutes west of UTC)
+        reader.ReadUInt32();                 // tod_tinterval
+        uint day = reader.ReadUInt32();      // tod_day
+        uint month = reader.ReadUInt32();    // tod_month
+        uint year = reader.ReadUInt32();     // tod_year
+        uint weekday = reader.ReadUInt32();  // tod_weekday
+        uint status = reader.ReadUInt32();   // return (NTSTATUS)
+
+        return (new RemoteTimeOfDay(elapsed, hours, mins, secs, tz, day, month, year, weekday), status);
+    }
 
     /// <summary>NetrServerGetInfo level 101 (MS-SRVS 3.1.4.17): server name, OS version, and type.</summary>
     public static ServerInfo101 NetrServerGetInfo(DcerpcPipe pipe)
