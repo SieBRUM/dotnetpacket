@@ -57,6 +57,7 @@ public static class Lsarpc
     // LANGID en-US. The call takes a client language and a system-default language; a real client
     // sends its actual locale, so this is a discretionary value (see WIRE_DIFF.md).
     private const ushort LangIdEnUs = 0x0409;
+    private const ushort OpnumLsarEnumerateAccountsWithUserRight = 35;
     private const ushort OpnumLsarEnumerateAccountRights = 36;
     private const ushort OpnumLsarOpenPolicy2 = 44;
     private const ushort OpnumLsarQueryInformationPolicy2 = 46;
@@ -319,6 +320,78 @@ public static class Lsarpc
 
         uint status = reader.ReadUInt32();    // ErrorCode (NTSTATUS)
         return new LsaAccountRights(sid, rights, status);
+    }
+
+    /// <summary>
+    /// LsarEnumerateAccountsWithUserRight (opnum 35): the accounts (SIDs) that hold a given privilege
+    /// or system-access right (e.g. <c>SeDebugPrivilege</c>) — the reverse of
+    /// <see cref="EnumerateAccountRights"/>. Port of impacket's <c>hLsarEnumerateAccountsWithUserRight</c>.
+    /// Request is the policy handle + the right name as an RPC_UNICODE_STRING; response is an
+    /// LSAPR_ACCOUNT_ENUM_BUFFER (EntriesRead + a referent to an array of SID pointers) + NTSTATUS.
+    /// </summary>
+    public static (IReadOnlyList<string> Sids, uint Status) EnumerateAccountsWithUserRight(
+        DcerpcPipe pipe, byte[] policyHandle, string userRight)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(policyHandle);   // PolicyHandle [in]
+        // UserRight is an [in,unique] pointer to an RPC_UNICODE_STRING.
+        ndr.WriteReferent(present: true);        // UserRight pointer
+        ndr.WriteUnicodeStringHeader(userRight); // Length/MaxLength + buffer referent
+        ndr.WriteUnicodeStringBuffer(userRight); // conformant-varying buffer (no NUL)
+        return ParseAccountsWithUserRight(pipe.Call(OpnumLsarEnumerateAccountsWithUserRight, ndr.ToArray()));
+    }
+
+    /// <summary>
+    /// Parses an LsarEnumerateAccountsWithUserRight response: EntriesRead + a referent to a conformant
+    /// array of LSAPR_ACCOUNT_INFORMATION (inline SID-pointer referents, then the deferred RPC_SIDs),
+    /// then the NTSTATUS. Exposed for tests / offline analysis.
+    /// </summary>
+    public static (IReadOnlyList<string> Sids, uint Status) ParseAccountsWithUserRight(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        uint entries = reader.ReadUInt32();   // EntriesRead
+        if (reader.ReadReferent() == 0)       // Information array pointer
+        {
+            return (Array.Empty<string>(), reader.ReadUInt32());
+        }
+
+        reader.ReadUInt32();                  // conformant max_count
+
+        // Inline LSAPR_ACCOUNT_INFORMATION.Sid referents first.
+        var sidRefs = new uint[entries];
+        for (uint i = 0; i < entries; i++)
+        {
+            sidRefs[i] = reader.ReadReferent();
+        }
+
+        // Then the deferred RPC_SIDs, in order.
+        var sids = new List<string>((int)entries);
+        for (uint i = 0; i < entries; i++)
+        {
+            if (sidRefs[i] != 0)
+            {
+                sids.Add(ReadSidString(reader));
+            }
+        }
+
+        uint status = reader.ReadUInt32();    // ErrorCode (NTSTATUS)
+        return (sids, status);
+    }
+
+    /// <summary>Reads one conformant RPC_SID and formats it canonically (S-1-...).</summary>
+    private static string ReadSidString(NdrReader reader)
+    {
+        reader.ReadUInt32();                 // conformant MaxCount (== SubAuthorityCount)
+        byte revision = reader.ReadByte();
+        byte count = reader.ReadByte();
+        byte[] authority = reader.ReadBytes(6);
+        var subs = new uint[count];
+        for (int i = 0; i < count; i++)
+        {
+            subs[i] = reader.ReadUInt32();
+        }
+
+        return FormatSid(revision, authority, subs);
     }
 
     /// <summary>LsarClose (opnum 0): release a policy handle.</summary>

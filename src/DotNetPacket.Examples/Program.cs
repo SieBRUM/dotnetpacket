@@ -4173,6 +4173,67 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-rightholders":
+    {
+        // The reverse of rpc-accountrights: which accounts (SIDs) hold a given privilege or
+        // system-access right, via lsarpc LsarEnumerateAccountsWithUserRight. Recon for
+        // "who has SeDebugPrivilege / SeBackupPrivilege / SeTcbPrivilege".
+        const string rhUsage = "usage: rpc-rightholders <[domain/]user[:password]@host> <right> [port]   (e.g. LAB/Administrator@127.0.0.1 SeDebugPrivilege)";
+        Creds _c = Creds.ResolveOrExit(args, 1, rhUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        if (ci >= args.Length) { Console.Error.WriteLine(rhUsage); return 2; }
+        string right = args[ci++];
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Lsarpc.Pipe);
+        pipe.Bind(DcerpcInterface.Lsarpc);
+
+        ScHandleResult policy = Lsarpc.OpenPolicy2(pipe);
+        if (!policy.Success)
+        {
+            Console.Error.WriteLine($"OpenPolicy2 failed: 0x{policy.ReturnCode:X8}");
+            return 1;
+        }
+
+        (IReadOnlyList<string> sids, uint status) = Lsarpc.EnumerateAccountsWithUserRight(pipe, policy.Handle, right);
+        Lsarpc.Close(pipe, policy.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        // STATUS_NO_MORE_ENTRIES (0x8000001A) = no account holds the right.
+        if (status == 0x8000001A)
+        {
+            Console.WriteLine($"No account holds {right} on {host}.");
+            return 0;
+        }
+
+        if (status != 0)
+        {
+            Console.Error.WriteLine($"LsarEnumerateAccountsWithUserRight failed: 0x{status:X8}");
+            return 1;
+        }
+
+        Console.WriteLine($"Accounts holding {right} on {host} ({sids.Count}):");
+        foreach (string s in sids)
+        {
+            Console.WriteLine($"  {s}");
+        }
+
+        return 0;
+    }
+
     case "rpc-privlookup":
     {
         // Resolve a privilege name <-> its LUID via lsarpc LsarLookupPrivilegeValue (opnum 31)

@@ -2096,3 +2096,12 @@ captures here (what differs, why, and whether it is detection-relevant).
   against the same lab, so the port has exact wire parity; `rpc-loggedon` catches the fault and reports
   it cleanly (a real Windows target answers). Faithful read-only recon; no divergence. New command
   rpc-loggedon. 415 tests pass.
+- **2026-12-23 — lsarpc LsarEnumerateAccountsWithUserRight + rpc-rightholders.** The reverse of
+  rpc-accountrights: which accounts (SIDs) hold a given privilege/system-access right (MS-LSAD opnum
+  35) — recon for "who has SeDebugPrivilege/SeBackupPrivilege/SeTcbPrivilege". The response parser
+  (LSAPR_ACCOUNT_ENUM_BUFFER → SID-pointer array → deferred RPC_SIDs) is byte-validated offline against
+  an impacket-marshalled response and live against the lab Samba DC: SeDebugPrivilege → S-1-5-32-544
+  (Administrators); SeBackupPrivilege → 544 + 551 (Backup Operators) + 549 (Server Operators), matching
+  impacket. Faithful read-only recon; no divergence. New command rpc-rightholders. 417 tests pass.
+  (Note: srvsvc NetrShareGetInfo was scoped out — this Samba AD DC returns rpc_x_bad_stub_data on every
+  level to stock impacket too, so there is no working oracle to port against.)
