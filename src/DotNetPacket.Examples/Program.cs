@@ -5386,6 +5386,79 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-userpwpol":
+    {
+        // The effective password policy for one account via samr
+        // SamrGetUserDomainPasswordInformation (opnum 44) — the precheck changepasswd.py runs.
+        string _u = $"usage: {args[0]} <[domain/]user[:password]@host> <target-user> [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, _u);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        if (ci >= args.Length) { Console.Error.WriteLine(_u); return 2; }
+        string targetUser = args[ci++];
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Samr.Pipe);
+        pipe.Bind(DcerpcInterface.Samr);
+
+        SamrHandleResult server = Samr.Connect(pipe);
+        SamrEnumResult domains = Samr.EnumerateDomains(pipe, server.Handle);
+        string accountDomain = domains.Entries.Count > 0 ? domains.Entries[0].Name : string.Empty;
+        (SamrSid? sid, uint lookupRc) = Samr.LookupDomain(pipe, server.Handle, accountDomain);
+        if (sid is null)
+        {
+            Console.WriteLine($"LookupDomain failed: 0x{lookupRc:X8}");
+            Samr.CloseHandle(pipe, server.Handle);
+            pipe.Close();
+            client.TreeDisconnect(ipc.TreeId);
+            return 1;
+        }
+
+        SamrHandleResult dom = Samr.OpenDomain(pipe, server.Handle, sid);
+        SamrNameMapping resolved = Samr.LookupNames(pipe, dom.Handle, new[] { targetUser })[0];
+        if (!resolved.Resolved)
+        {
+            Console.WriteLine($"User '{targetUser}' not found in {accountDomain} (SID_NAME_USE={resolved.UseName}).");
+            Samr.CloseHandle(pipe, dom.Handle);
+            Samr.CloseHandle(pipe, server.Handle);
+            pipe.Close();
+            client.TreeDisconnect(ipc.TreeId);
+            return 1;
+        }
+
+        SamrHandleResult uh = Samr.OpenUser(pipe, dom.Handle, resolved.Rid);
+        (ushort minLen, uint props, uint status) = Samr.GetUserDomainPasswordInformation(pipe, uh.Handle);
+        Samr.CloseHandle(pipe, uh.Handle);
+        Samr.CloseHandle(pipe, dom.Handle);
+        Samr.CloseHandle(pipe, server.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        if (status != 0)
+        {
+            Console.Error.WriteLine($"SamrGetUserDomainPasswordInformation failed: 0x{status:X8}");
+            return 1;
+        }
+
+        Console.WriteLine($"Password policy for {accountDomain}\\{targetUser} (RID {resolved.Rid}):");
+        Console.WriteLine($"  Minimum length      : {minLen}");
+        Console.WriteLine($"  Password properties : 0x{props:x8}");
+        Console.WriteLine($"    complexity required : {(props & 0x1) != 0}");
+        Console.WriteLine($"    store cleartext     : {(props & 0x10) != 0}");
+        return 0;
+    }
+
     case "rpc-userinfo":
     {
         // Per-user detail via samr SamrQueryInformationUser2 class 21 (SAMPR_USER_ALL_INFORMATION) —

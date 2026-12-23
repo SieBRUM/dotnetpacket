@@ -108,7 +108,7 @@ src/
     Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon) + NetrWkstaUserEnum (logged-on users; netview/enum4linux)
     Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + audit policy (PolicyAuditEventsInformation) + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights + accounts-with-right (reverse) + GetUserName (LSA whoami)
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2 (name->SID)
-    Samr.cs                        #   samr connect/enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd)
+    Samr.cs                        #   samr connect/enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd) + GetUserDomainPasswordInformation (per-user password policy)
     Svcctl.cs                      #   svcctl SCM: service enumeration + per-service config + live status (services.py) + control (psexec, lab-only)
     SmbExecCommand.cs              #   smbexec: service binPath builder — same behaviour as impacket, deliberately divergent string tokens (see WIRE_DIFF)
     Winreg.cs                      #   winreg remote registry (MS-RRP): OpenHKLM/GetVersion/OpenKey/QueryValue/EnumValue/EnumKey/QueryInfoKey (key metadata)/Close + write/save: CreateKey/SetValue/DeleteKey/DeleteValue/SaveKey (reg.py; SaveKey = secretsdump hive-grab)
@@ -285,6 +285,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-samrdump <target>   # full
 dotnet run --project src/DotNetPacket.Examples -- net <target> <user|computer|group|localgroup> [name] [port]   # net: SAMR account enumeration + per-entry detail
 dotnet run --project src/DotNetPacket.Examples -- rpc-aliasmem <target> [alias-name|rid]   # SamrOpenAlias + SamrGetMembersInAlias (alias members)
 dotnet run --project src/DotNetPacket.Examples -- rpc-userinfo <target> <target-user>
+dotnet run --project src/DotNetPacket.Examples -- rpc-userpwpol <target> <target-user>   # SamrGetUserDomainPasswordInformation (effective password policy for one account)
 dotnet run --project src/DotNetPacket.Examples -- rpc-lookuprid <target> <names-csv>
 dotnet run --project src/DotNetPacket.Examples -- rpc-lookupid <target> <rids-csv>
 dotnet run --project src/DotNetPacket.Examples -- rpc-enumgroups <target>

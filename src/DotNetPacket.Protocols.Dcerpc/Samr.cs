@@ -221,6 +221,7 @@ public static class Samr
     private const ushort OpnumDeleteUser = 35;
     private const ushort OpnumCreateUser2InDomain = 50;
     private const ushort OpnumUnicodeChangePasswordUser2 = 55;
+    private const ushort OpnumGetUserDomainPasswordInformation = 44;
 
     /// <summary>ACCOUNT type for a machine/computer account (ACB_WSTRUST).</summary>
     public const uint UserWorkstationTrustAccount = 0x00000080;
@@ -485,6 +486,32 @@ public static class Samr
         var reader = new NdrReader(stub);
         byte[] handle = reader.ReadContextHandle();
         return new SamrHandleResult(handle, reader.ReadUInt32());
+    }
+
+    /// <summary>
+    /// SamrGetUserDomainPasswordInformation (opnum 44): the effective password policy as applied to
+    /// one open user handle — MinPasswordLength and the PasswordProperties flags. Port of impacket's
+    /// <c>hSamrGetUserDomainPasswordInformation</c> (the precheck changepasswd.py runs before a
+    /// change). Request is just the user handle; the response is USER_DOMAIN_PASSWORD_INFORMATION
+    /// (USHORT MinPasswordLength, 2-byte pad, ULONG PasswordProperties) + NTSTATUS.
+    /// </summary>
+    public static (ushort MinPasswordLength, uint PasswordProperties, uint Status) GetUserDomainPasswordInformation(
+        DcerpcPipe pipe, byte[] userHandle)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(userHandle);
+        return ParseUserDomainPasswordInformation(pipe.Call(OpnumGetUserDomainPasswordInformation, ndr.ToArray()));
+    }
+
+    /// <summary>Parses a SamrGetUserDomainPasswordInformation response. Exposed for tests / offline analysis.</summary>
+    public static (ushort MinPasswordLength, uint PasswordProperties, uint Status) ParseUserDomainPasswordInformation(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        ushort minLength = reader.ReadUInt16();     // MinPasswordLength (USHORT)
+        reader.Align(4);                            // pad to the ULONG
+        uint properties = reader.ReadUInt32();      // PasswordProperties (ULONG)
+        uint status = reader.ReadUInt32();          // NTSTATUS
+        return (minLength, properties, status);
     }
 
     /// <summary>

@@ -2166,3 +2166,9 @@ captures here (what differs, why, and whether it is detection-relevant).
   two DWORDs + ErrorCode) and tolerates the NULL class. Byte-validated offline against the real Samba
   reply and live-validated (HKLM\SOFTWARE: 3 subkeys, SD 120 bytes). New command rpc-reginfo. 427 tests
   pass.
+- **2026-12-23 — samr SamrGetUserDomainPasswordInformation (per-user password policy).** Opnum 44: the
+  effective MinPasswordLength + PasswordProperties for one open user handle (the precheck
+  changepasswd.py runs). Port of impacket's hSamrGetUserDomainPasswordInformation. Byte-validated
+  offline against the real Samba reply (Administrator: min 7, properties 0) plus a complexity-required
+  case, and live-validated. Faithful read-only recon; no divergence. New command rpc-userpwpol. 429
+  tests pass.
