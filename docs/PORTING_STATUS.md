@@ -2200,3 +2200,9 @@ captures here (what differs, why, and whether it is detection-relevant).
   objects: displayName, GUID cn, gPCFileSysPath (SYSVOL), versionNumber, flags. A composition over the
   already-tested Search path. Live-validated against the lab (Default Domain Policy + Default Domain
   Controllers Policy). Faithful read-only recon; no divergence. New command get-gpos. 433 tests pass.
+- **2026-12-23 — get-addomain (LDAP domain-posture read).** Base-scoped read of the domain NC root:
+  objectSid, ms-DS-MachineAccountQuota, min/history/lockout password policy, max/min password age
+  (decoded from 100ns intervals to days), pwdProperties, and msDS-Behavior-Version (functional level).
+  The LDAP view of the domain policy (complements the SAMR rpc-passpol). A composition over the tested
+  Search path. Live-validated against the lab (MAQ 10, functional level 4). Faithful read-only recon;
+  no divergence. New command get-addomain. 433 tests pass.

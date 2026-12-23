@@ -1870,6 +1870,61 @@ switch (args[0])
         return 0;
     }
 
+    case "get-addomain":
+    {
+        // Read the domain NC root object over LDAP: domain policy (min password length, lockout
+        // threshold, password age), ms-DS-MachineAccountQuota, and functional levels. The LDAP view
+        // of the domain's posture. Read-only recon; no divergence.
+        const string gdUsage = "usage: get-addomain <domain-fqdn/user[:password]@host> [port]   (e.g. lab.local/Administrator:'LabAdm1n!Pass'@127.0.0.1)";
+        Creds _c = Creds.ResolveOrExit(args, 1, gdUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(gdUsage); return 2; }
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 389;
+
+        string baseDn = "dc=" + domainFqdn.Replace(".", ",dc=");
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        string[] attrs =
+        {
+            "objectSid", "ms-DS-MachineAccountQuota", "minPwdLength", "pwdHistoryLength",
+            "lockoutThreshold", "maxPwdAge", "minPwdAge", "pwdProperties",
+            "msDS-Behavior-Version", "whenCreated",
+        };
+        IReadOnlyList<SearchEntry> entries = ldap.Search(
+            baseDn, LdapFilter.PresentOf("objectClass"), attrs, scope: LdapSearchScope.BaseObject);
+
+        static string RelTimeDays(string raw)
+        {
+            if (!long.TryParse(raw, out long t) || t == 0) return "(unset)";
+            double days = -t / (1e7 * 60 * 60 * 24);
+            return days >= 10000 ? "(never)" : $"{days:0.##} days";
+        }
+
+        Console.WriteLine($"Domain object {baseDn} on {host}:");
+        foreach (SearchEntry e in entries)
+        {
+            byte[]? sid = e.GetRaw("objectSid");
+            if (sid is not null) Console.WriteLine($"  Domain SID             : {LdapSid.ToCanonical(sid)}");
+            Console.WriteLine($"  MachineAccountQuota    : {e.Get("ms-DS-MachineAccountQuota")}");
+            Console.WriteLine($"  Min password length    : {e.Get("minPwdLength")}");
+            Console.WriteLine($"  Password history       : {e.Get("pwdHistoryLength")}");
+            Console.WriteLine($"  Lockout threshold      : {e.Get("lockoutThreshold")}");
+            Console.WriteLine($"  Max password age       : {RelTimeDays(e.Get("maxPwdAge"))}");
+            Console.WriteLine($"  Min password age       : {RelTimeDays(e.Get("minPwdAge"))}");
+            Console.WriteLine($"  Password properties    : 0x{(int.TryParse(e.Get("pwdProperties"), out int pp) ? pp : 0):x8}");
+            Console.WriteLine($"  Domain functional level: {e.Get("msDS-Behavior-Version")}");
+            Console.WriteLine($"  Created                : {e.Get("whenCreated")}");
+        }
+        return 0;
+    }
+
     case "get-gpos":
     {
         // LDAP-search a DC for Group Policy objects (groupPolicyContainer): display name, the
