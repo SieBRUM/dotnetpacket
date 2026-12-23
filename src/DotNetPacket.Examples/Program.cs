@@ -1870,6 +1870,54 @@ switch (args[0])
         return 0;
     }
 
+    case "get-adgroups":
+    {
+        // LDAP-search a DC for group objects and print sAMAccountName / scope+type / member count /
+        // description. Read-only recon over the default NTLM sign+seal bind; no divergence.
+        const string ggUsage = "usage: get-adgroups <domain-fqdn/user[:password]@host> [port]   (e.g. lab.local/Administrator:'LabAdm1n!Pass'@127.0.0.1)";
+        Creds _c = Creds.ResolveOrExit(args, 1, ggUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(ggUsage); return 2; }
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 389;
+
+        string baseDn = "dc=" + domainFqdn.Replace(".", ",dc=");
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        LdapFilter filter = LdapFilter.Equal("objectCategory", "group");
+        string[] attrs = { "sAMAccountName", "groupType", "description", "member" };
+        IReadOnlyList<SearchEntry> entries = ldap.Search(baseDn, filter, attrs, pageSize: 1000);
+
+        static string GroupTypeText(string raw)
+        {
+            if (!int.TryParse(raw, out int gt)) return raw;
+            uint g = unchecked((uint)gt);
+            string kind = (g & 0x80000000) != 0 ? "Security" : "Distribution";
+            string scope = (g & 0x2) != 0 ? "Global" : (g & 0x4) != 0 ? "DomainLocal" : (g & 0x8) != 0 ? "Universal" : "?";
+            return $"{scope} {kind}";
+        }
+
+        Console.WriteLine($"Querying {host} ({baseDn}) for group objects");
+        Console.WriteLine();
+        Console.WriteLine($"{"SAM AcctName",-28} {"Type",-22} {"Members",-8} Description");
+        Console.WriteLine($"{new string('-', 28)} {new string('-', 22)} {new string('-', 8)} {new string('-', 20)}");
+        foreach (SearchEntry e in entries)
+        {
+            int members = e.Attributes.FirstOrDefault(a => a.Type == "member")?.Values.Count ?? 0;
+            Console.WriteLine($"{e.Get("sAMAccountName"),-28} {GroupTypeText(e.Get("groupType")),-22} {members,-8} {e.Get("description")}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"{entries.Count} group object(s).");
+        return 0;
+    }
+
     case "get-adusers":
     {
         // GetADUsers.py: LDAP-search a DC for user accounts and print

@@ -2186,3 +2186,8 @@ captures here (what differs, why, and whether it is detection-relevant).
   The buffer is a SERVICE_DESCRIPTIONW (4-byte pointer field + UTF-16LE description). Byte-validated
   offline against the real Samba reply (Spooler description) and live-validated via rpc-svcconfig,
   which now prints the description. Faithful read-only recon; no divergence. 433 tests pass.
+- **2026-12-23 — get-adgroups (LDAP group enumeration).** LDAP search for group objects
+  (objectCategory=group): sAMAccountName, groupType decoded to scope+kind (e.g. Global Security),
+  member count, description. A composition over the already-tested Search path — no new wire decode.
+  Live-validated against the lab (Domain Admins, Schema Admins, builtin aliases). Faithful read-only
+  recon; no divergence. New command get-adgroups. 433 tests pass.
