@@ -2152,3 +2152,9 @@ captures here (what differs, why, and whether it is detection-relevant).
   already-tested Search path — no new wire decode. Live-validated against the lab (defaultNamingContext
   DC=lab,DC=local, dnsHostName vm.lab.local, SASL GSS-SPNEGO/GSSAPI). Faithful read-only recon; no
   divergence. New command ldap-rootdse. 424 tests pass.
+- **2026-12-23 — lsarpc PolicyAuditEventsInformation (system audit policy).** LsarQueryInformationPolicy2
+  class 2: is auditing enabled + the per-category options. Byte-validated offline against BOTH the real
+  Samba reply (clean 0x00020000 referent + zero pad, like Windows) and stock impacket's marshalling of
+  the same union (uninitialized 0x58dd/0xbdbd/0xbfbfbf filler) — the parser decodes both identically.
+  Live-validated against the lab (auditing disabled). Faithful read-only recon; no request divergence.
+  New command rpc-auditpol. 426 tests pass.

@@ -40,6 +40,20 @@ public sealed record LsaDnsDomain(
 }
 
 /// <summary>
+/// A parsed MS-LSAD POLICY_AUDIT_EVENTS_INFO (the system audit policy): whether auditing is
+/// enabled, the per-category auditing options (empty when the server returns none), and the
+/// MaximumAuditEventCount (the category-array length).
+/// </summary>
+public sealed record LsaAuditPolicy(
+    bool AuditingEnabled,
+    IReadOnlyList<uint> CategoryOptions,
+    uint MaximumAuditEventCount,
+    uint Status)
+{
+    public bool Success => Status == 0;
+}
+
+/// <summary>
 /// Minimal lsarpc client (MS-LSAD). Port of the parts of impacket's
 /// <c>dcerpc.v5.lsad</c> used for domain recon: open the LSA policy and read the
 /// account-domain name + SID (the precursor to SID lookups). The pipe must already
@@ -64,6 +78,7 @@ public static class Lsarpc
     private const ushort OpnumLsarQueryInformationPolicy2 = 46;
 
     private const uint MaximumAllowed = 0x02000000;
+    private const ushort PolicyAuditEventsInformation = 2;
     private const ushort PolicyPrimaryDomainInformation = 3;
     private const ushort PolicyAccountDomainInformation = 5;
     private const ushort PolicyDnsDomainInformation = 12;
@@ -542,6 +557,53 @@ public static class Lsarpc
 
         uint status = reader.ReadUInt32();
         return new LsaDnsDomain(netbios, dns, forest, guid.ToString(), sid, status);
+    }
+
+    /// <summary>
+    /// LsarQueryInformationPolicy2 (opnum 46), class PolicyAuditEventsInformation — the system
+    /// audit policy (is auditing on, and the per-category options). Port of impacket's
+    /// <c>hLsarQueryInformationPolicy2</c> with <c>PolicyAuditEventsInformation</c>.
+    /// </summary>
+    public static LsaAuditPolicy QueryAuditEvents(DcerpcPipe pipe, byte[] policyHandle)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(policyHandle);            // PolicyHandle [in]
+        ndr.WriteUInt16(PolicyAuditEventsInformation);   // InformationClass (enum16)
+        return ParseAuditEvents(pipe.Call(OpnumLsarQueryInformationPolicy2, ndr.ToArray()));
+    }
+
+    /// <summary>
+    /// Parses a PolicyAuditEventsInformation response: union referent + tag 2, then
+    /// POLICY_AUDIT_EVENTS_INFO { AuditingMode (UCHAR, 4-byte aligned), EventAuditingOptions
+    /// (pointer to a conformant DWORD array), MaximumAuditEventCount (DWORD) }, the deferred
+    /// options array if present, then the ErrorCode. Exposed for tests / offline analysis.
+    /// </summary>
+    public static LsaAuditPolicy ParseAuditEvents(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        if (reader.ReadReferent() == 0)
+        {
+            return new LsaAuditPolicy(false, Array.Empty<uint>(), 0, reader.ReadUInt32());
+        }
+
+        reader.ReadUInt32();                 // union discriminant (ULONG tag == 2, + pad)
+        byte auditingMode = reader.ReadByte();
+        reader.Align(4);                     // UCHAR is 1 byte; realign to the next DWORD
+        uint optionsRef = reader.ReadReferent();
+        uint maximumAuditEventCount = reader.ReadUInt32();
+
+        var options = new List<uint>();
+        if (optionsRef != 0)
+        {
+            uint count = reader.ReadUInt32(); // conformant MaxCount (== MaximumAuditEventCount)
+            for (uint i = 0; i < count; i++)
+            {
+                options.Add(reader.ReadUInt32());
+            }
+        }
+
+        uint status = reader.ReadUInt32();   // ErrorCode
+        return new LsaAuditPolicy(auditingMode != 0, options, maximumAuditEventCount, status);
     }
 
     private static uint ReadUnicodeStringHeader(NdrReader reader)
