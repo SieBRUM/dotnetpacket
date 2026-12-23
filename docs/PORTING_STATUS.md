@@ -2181,3 +2181,8 @@ captures here (what differs, why, and whether it is detection-relevant).
   against the real Samba reply (platform 500 = PLATFORM_ID_NT, name VM) and live-validated via
   rpc-srvinfo (which now prints the level-100 line alongside 102). Faithful read-only recon; no
   divergence. 432 tests pass.
+- **2026-12-23 — svcctl RQueryServiceConfig2W level 1 (service description).** Opnum 39: the
+  SERVICE_CONFIG_DESCRIPTION string, via the same two-call buffer-sizing dance as QueryServiceConfig.
+  The buffer is a SERVICE_DESCRIPTIONW (4-byte pointer field + UTF-16LE description). Byte-validated
+  offline against the real Samba reply (Spooler description) and live-validated via rpc-svcconfig,
+  which now prints the description. Faithful read-only recon; no divergence. 433 tests pass.

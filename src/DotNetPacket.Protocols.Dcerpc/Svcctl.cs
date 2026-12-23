@@ -139,6 +139,8 @@ public static class Svcctl
     private const ushort OpnumOpenServiceW = 16;
     private const ushort OpnumQueryServiceConfigW = 17;
     private const ushort OpnumStartServiceW = 19;
+    private const ushort OpnumQueryServiceConfig2W = 39;
+    private const uint ServiceConfigDescription = 1;
 
     /// <summary>Service type filter: SERVICE_WIN32 (own + share process).</summary>
     public const uint ServiceWin32 = 0x00000030;
@@ -309,6 +311,62 @@ public static class Svcctl
         var config = new ServiceConfig(
             type, startType, errorControl, tagId, binary, loadOrder, dependencies, startName, display);
         return (config, needed, returnCode);
+    }
+
+    /// <summary>
+    /// RQueryServiceConfig2W (opnum 39), level SERVICE_CONFIG_DESCRIPTION (1): the service's
+    /// description string. Port of impacket's <c>hRQueryServiceConfig2W</c>. Uses the same two-call
+    /// buffer-sizing dance as QueryServiceConfig — a zero-size probe returns the required size, then a
+    /// re-query returns the buffer. The buffer is a SERVICE_DESCRIPTIONW: a 4-byte pointer field
+    /// followed by the UTF-16LE description (empty when the pointer is 0).
+    /// </summary>
+    public static string QueryServiceDescription(DcerpcPipe pipe, byte[] serviceHandle)
+    {
+        (string desc, uint needed, _) = QueryConfig2Call(pipe, serviceHandle, 0);
+        return needed == 0 ? desc : QueryConfig2Call(pipe, serviceHandle, needed).Description;
+    }
+
+    private static (string Description, uint Needed, uint ReturnCode) QueryConfig2Call(
+        DcerpcPipe pipe, byte[] serviceHandle, uint bufferSize)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(serviceHandle);   // hService [in]
+        ndr.WriteUInt32(ServiceConfigDescription); // dwInfoLevel
+        ndr.WriteUInt32(bufferSize);             // cbBufSize
+        return ParseServiceConfig2Description(pipe.Call(OpnumQueryServiceConfig2W, ndr.ToArray()));
+    }
+
+    /// <summary>
+    /// Parses an RQueryServiceConfig2W (level 1) response: a conformant byte array (MaxCount + bytes),
+    /// then pcbBytesNeeded and the return code. The byte array is a SERVICE_DESCRIPTIONW — a 4-byte
+    /// pointer field followed by the UTF-16LE description. Exposed for tests / offline analysis.
+    /// </summary>
+    public static (string Description, uint Needed, uint ReturnCode) ParseServiceConfig2Description(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        uint maxCount = reader.ReadUInt32();     // lpBuffer conformant MaxCount
+        byte[] buffer = reader.ReadBytes((int)maxCount);
+        reader.Align(4);
+        uint needed = reader.ReadUInt32();       // pcbBytesNeeded
+        uint returnCode = reader.ReadUInt32();   // return (0, or ERROR_INSUFFICIENT_BUFFER 0x7A)
+
+        string description = string.Empty;
+        if (buffer.Length >= 4)
+        {
+            uint pointer = BitConverter.ToUInt32(buffer, 0);
+            if (pointer != 0)
+            {
+                // The description is the UTF-16LE string that immediately follows the 4-byte pointer.
+                int end = 4;
+                while (end + 1 < buffer.Length && !(buffer[end] == 0 && buffer[end + 1] == 0))
+                {
+                    end += 2;
+                }
+                description = System.Text.Encoding.Unicode.GetString(buffer, 4, end - 4);
+            }
+        }
+
+        return (description, needed, returnCode);
     }
 
     /// <summary>

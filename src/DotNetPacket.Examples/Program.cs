@@ -3408,6 +3408,7 @@ switch (args[0])
         }
 
         ServiceConfig cfg = Svcctl.QueryServiceConfig(pipe, svc.Handle);
+        string description = Svcctl.QueryServiceDescription(pipe, svc.Handle);
         Svcctl.CloseServiceHandle(pipe, svc.Handle);
         Svcctl.CloseServiceHandle(pipe, scm.Handle);
         pipe.Close();
@@ -3415,6 +3416,10 @@ switch (args[0])
 
         Console.WriteLine($"Service config for {serviceName} on {host}:");
         Console.WriteLine($"  Display name:  {cfg.DisplayName}");
+        if (!string.IsNullOrEmpty(description))
+        {
+            Console.WriteLine($"  Description:   {description}");
+        }
         Console.WriteLine($"  Binary path:   {cfg.BinaryPath}");
         Console.WriteLine($"  Start type:    {cfg.StartTypeName}");
         Console.WriteLine($"  Service type:  0x{cfg.ServiceType:x}");
