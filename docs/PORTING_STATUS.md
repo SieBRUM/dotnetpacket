@@ -2172,3 +2172,7 @@ captures here (what differs, why, and whether it is detection-relevant).
   offline against the real Samba reply (Administrator: min 7, properties 0) plus a complexity-required
   case, and live-validated. Faithful read-only recon; no divergence. New command rpc-userpwpol. 429
   tests pass.
+- **2026-12-23 — lsarpc PolicyLsaServerRoleInformation (LSA server role).** LsarQueryInformationPolicy2
+  class 6: whether the LSA is a primary (3) or backup (2) server. Byte-validated offline against the
+  real Samba reply (Primary) plus a synthetic backup case, and live-validated. Faithful read-only recon;
+  no divergence. New command rpc-lsarole. 431 tests pass.

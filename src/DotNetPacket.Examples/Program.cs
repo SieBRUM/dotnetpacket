@@ -4282,6 +4282,50 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-lsarole":
+    {
+        // Read the LSA server role (primary/backup) via lsarpc LsarQueryInformationPolicy2
+        // (PolicyLsaServerRoleInformation).
+        Creds _c = Creds.ResolveOrExit(args, 1, $"usage: {args[0]} <[domain/]user[:password]@host> [port]");
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Lsarpc.Pipe);
+        pipe.Bind(DcerpcInterface.Lsarpc);
+
+        ScHandleResult policy = Lsarpc.OpenPolicy2(pipe);
+        if (!policy.Success)
+        {
+            Console.Error.WriteLine($"OpenPolicy2 failed: 0x{policy.ReturnCode:X8}");
+            return 1;
+        }
+
+        (uint role, string roleName, uint status) = Lsarpc.QueryServerRole(pipe, policy.Handle);
+        Lsarpc.Close(pipe, policy.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        if (status != 0)
+        {
+            Console.Error.WriteLine($"QueryInformationPolicy2 failed: 0x{status:X8}");
+            return 1;
+        }
+
+        Console.WriteLine($"LSA server role on {host}: {roleName} ({role})");
+        return 0;
+    }
+
     case "rpc-accountrights":
     {
         // List the LSA rights/privileges granted to one account SID via lsarpc

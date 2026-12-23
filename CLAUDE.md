@@ -106,7 +106,7 @@ src/
     Ndr/NdrWriter.cs / NdrReader.cs #  NDR marshalling (alignment, referents, handles, strings)
     Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrSessionEnum (session recon) + NetrServerGetInfo (levels 101 + 102) + NetrRemoteTOD (server clock / Kerberos skew)
     Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon) + NetrWkstaUserEnum (logged-on users; netview/enum4linux)
-    Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + audit policy (PolicyAuditEventsInformation) + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights + accounts-with-right (reverse) + GetUserName (LSA whoami)
+    Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + audit policy (PolicyAuditEventsInformation) + LSA server role (PolicyLsaServerRoleInformation) + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights + accounts-with-right (reverse) + GetUserName (LSA whoami)
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2 (name->SID)
     Samr.cs                        #   samr connect/enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd) + GetUserDomainPasswordInformation (per-user password policy)
     Svcctl.cs                      #   svcctl SCM: service enumeration + per-service config + live status (services.py) + control (psexec, lab-only)
@@ -269,6 +269,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-remotetime <target>   # sr
 dotnet run --project src/DotNetPacket.Examples -- rpc-lsa <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-privs <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-auditpol <target>   # LsarQueryInformationPolicy2 PolicyAuditEventsInformation (system audit policy)
+dotnet run --project src/DotNetPacket.Examples -- rpc-lsarole <target>   # LsarQueryInformationPolicy2 PolicyLsaServerRoleInformation (primary/backup)
 dotnet run --project src/DotNetPacket.Examples -- rpc-accountrights <target> <sid>   # LsarEnumerateAccountRights (rights granted to a SID)
 dotnet run --project src/DotNetPacket.Examples -- rpc-rightholders <target> <right>   # LsarEnumerateAccountsWithUserRight (accounts holding a privilege, e.g. SeDebugPrivilege)
 dotnet run --project src/DotNetPacket.Examples -- rpc-whoami <target>   # LsarGetUserName: the principal the target resolves you to (LSA whoami)

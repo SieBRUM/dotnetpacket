@@ -81,6 +81,7 @@ public static class Lsarpc
     private const ushort PolicyAuditEventsInformation = 2;
     private const ushort PolicyPrimaryDomainInformation = 3;
     private const ushort PolicyAccountDomainInformation = 5;
+    private const ushort PolicyLsaServerRoleInformation = 6;
     private const ushort PolicyDnsDomainInformation = 12;
 
     /// <summary>LsarOpenPolicy2 (opnum 44): open a handle to the local LSA policy object.</summary>
@@ -604,6 +605,43 @@ public static class Lsarpc
 
         uint status = reader.ReadUInt32();   // ErrorCode
         return new LsaAuditPolicy(auditingMode != 0, options, maximumAuditEventCount, status);
+    }
+
+    /// <summary>
+    /// LsarQueryInformationPolicy2 (opnum 46), class PolicyLsaServerRoleInformation — whether the LSA
+    /// is a primary (3) or backup (2) server. Port of impacket's <c>hLsarQueryInformationPolicy2</c>
+    /// with <c>PolicyLsaServerRoleInformation</c>. Returns (role value, readable name, NTSTATUS).
+    /// </summary>
+    public static (uint Role, string RoleName, uint Status) QueryServerRole(DcerpcPipe pipe, byte[] policyHandle)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(policyHandle);               // PolicyHandle [in]
+        ndr.WriteUInt16(PolicyLsaServerRoleInformation);    // InformationClass (enum16)
+        return ParseServerRole(pipe.Call(OpnumLsarQueryInformationPolicy2, ndr.ToArray()));
+    }
+
+    /// <summary>
+    /// Parses a PolicyLsaServerRoleInformation response: union referent + tag 6, the LsaServerRole
+    /// value, then the NTSTATUS. Exposed for tests / offline analysis.
+    /// </summary>
+    public static (uint Role, string RoleName, uint Status) ParseServerRole(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        if (reader.ReadReferent() == 0)
+        {
+            return (0, "(none)", reader.ReadUInt32());
+        }
+
+        reader.ReadUInt32();                 // union discriminant (ULONG tag == 6, + pad)
+        uint role = reader.ReadUInt32();     // LsaServerRole
+        uint status = reader.ReadUInt32();   // ErrorCode
+        string name = role switch
+        {
+            2 => "Backup",
+            3 => "Primary",
+            _ => $"Unknown ({role})",
+        };
+        return (role, name, status);
     }
 
     private static uint ReadUnicodeStringHeader(NdrReader reader)
