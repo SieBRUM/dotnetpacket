@@ -1760,6 +1760,29 @@ switch (args[0])
         return 0;
     }
 
+    case "ldap-whoami":
+    {
+        // RFC 4532 LDAP "Who am I?" extended op: the authzId the DC resolved this bind to (e.g.
+        // u:LAB\Administrator). The LDAP analogue of rpc-whoami; confirms the bound identity.
+        const string lwUsage = "usage: ldap-whoami <domain-fqdn/user[:password]@host> [port]   (e.g. lab.local/Administrator:'LabAdm1n!Pass'@127.0.0.1)";
+        Creds _c = Creds.ResolveOrExit(args, 1, lwUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(lwUsage); return 2; }
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 389;
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        string authzId = ldap.WhoAmI();
+        Console.WriteLine($"{host} resolved this bind to: {(string.IsNullOrEmpty(authzId) ? "(anonymous / none)" : authzId)}");
+        return 0;
+    }
+
     case "get-adcomputers":
     {
         // GetADComputers.py: LDAP-search a DC for all computer objects and print

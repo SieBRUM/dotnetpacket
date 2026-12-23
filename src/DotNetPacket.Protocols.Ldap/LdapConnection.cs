@@ -39,6 +39,13 @@ public sealed class LdapConnection : IDisposable
     private static readonly Asn1Tag AddRequestTag = new(TagClass.Application, 8, isConstructed: true);
     private static readonly Asn1Tag DelRequestTag = new(TagClass.Application, 10, isConstructed: false);
     private static readonly Asn1Tag ControlsTag = new(TagClass.ContextSpecific, 0, isConstructed: true);
+    private static readonly Asn1Tag ExtendedRequestTag = new(TagClass.Application, 23, isConstructed: true);
+    private static readonly Asn1Tag ExtendedResponseTag = new(TagClass.Application, 24, isConstructed: true);
+    private static readonly Asn1Tag ExtRequestNameTag = new(TagClass.ContextSpecific, 0, isConstructed: false);
+    private static readonly Asn1Tag ExtResponseValueTag = new(TagClass.ContextSpecific, 11, isConstructed: false);
+
+    /// <summary>The RFC 4532 "Who am I?" extended-operation request OID.</summary>
+    public const string WhoAmIOid = "1.3.6.1.4.1.4203.1.11.3";
 
     /// <summary>LDAP_SERVER_SD_FLAGS_OID (MS-ADTS): scope a security-descriptor read/write to given SD parts.</summary>
     public const string SdFlagsControlOid = "1.2.840.113556.1.4.801";
@@ -302,6 +309,69 @@ public sealed class LdapConnection : IDisposable
 
         SendRaw(w.Encode());
         return ParseLdapResult(ReadMessage(), new Asn1Tag(TagClass.Application, 11, isConstructed: true)); // DelResponse
+    }
+
+    /// <summary>
+    /// LDAP "Who am I?" extended operation (RFC 4532): returns the authorization identity the server
+    /// has associated with this bound connection — e.g. <c>u:LAB\Administrator</c> — the LDAP analogue
+    /// of <c>rpc-whoami</c>. Mirrors impacket's <c>ldap3</c> extend.standard.who_am_i. The request value
+    /// is absent; the authzId comes back in the ExtendedResponse responseValue [11].
+    /// </summary>
+    public string WhoAmI()
+    {
+        int id = ++_messageId;
+        var w = new AsnWriter(AsnEncodingRules.BER);
+        using (w.PushSequence())
+        {
+            w.WriteInteger(id);
+            using (w.PushSequence(ExtendedRequestTag))
+            {
+                w.WriteOctetString(Encoding.UTF8.GetBytes(WhoAmIOid), ExtRequestNameTag); // requestName [0] LDAPOID
+            }
+        }
+
+        SendRaw(w.Encode());
+        return ParseWhoAmI(ReadMessage());
+    }
+
+    /// <summary>
+    /// Parses an ExtendedResponse (RFC 4511 4.12): resultCode + matchedDN + diagnosticMessage, then the
+    /// optional responseValue [11] carrying the authzId. Returns the authzId (empty if none). Exposed
+    /// for tests / offline analysis.
+    /// </summary>
+    public static string ParseWhoAmI(byte[] message)
+    {
+        var top = new AsnReader(message, AsnEncodingRules.BER);
+        AsnReader ldapMessage = top.ReadSequence();
+        ldapMessage.ReadInteger();                       // messageID
+        AsnReader op = ldapMessage.ReadSequence(ExtendedResponseTag);
+
+        int code = 0;
+        foreach (byte b in op.ReadEnumeratedBytes().Span) // resultCode ENUMERATED
+        {
+            code = (code << 8) | b;
+        }
+
+        op.ReadOctetString();                            // matchedDN
+        string diag = Encoding.UTF8.GetString(op.ReadOctetString()); // diagnosticMessage
+        if (code != LdapResultCode.Success)
+        {
+            throw new InvalidOperationException($"LDAP WhoAmI failed: result {code} {diag}");
+        }
+
+        // Optional: referral [3], responseName [10], responseValue [11]. The authzId is in [11].
+        while (op.HasData)
+        {
+            Asn1Tag tag = op.PeekTag();
+            if (tag.HasSameClassAndValue(ExtResponseValueTag))
+            {
+                return Encoding.UTF8.GetString(op.ReadOctetString(ExtResponseValueTag));
+            }
+
+            op.ReadEncodedValue(); // skip referral [3] / responseName [10]
+        }
+
+        return string.Empty;
     }
 
     /// <summary>

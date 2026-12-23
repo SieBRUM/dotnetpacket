@@ -2132,3 +2132,10 @@ captures here (what differs, why, and whether it is detection-relevant).
   (referent + 12 DWORDs + NTSTATUS) is byte-validated offline against a real Samba reply and live
   against the lab (2026-12-23 13:4x UTC, timezone 0, weekday 3), matching impacket. Faithful read-only
   recon; no divergence. New command rpc-remotetime. 422 tests pass.
+- **2026-12-23 — LDAP "Who am I?" extended op + ldap-whoami (RFC 4532).** The LDAP analogue of
+  rpc-whoami: the authorization identity the DC resolved this bind to. First LDAP extended operation in
+  the port — ExtendedRequest [APPLICATION 23] with requestName [0] = 1.3.6.1.4.1.4203.1.11.3, no value;
+  the ExtendedResponse parser skips matchedDN/diagnosticMessage to the authzId in responseValue [11].
+  Runs over the default NTLM sign+seal bind (the sealer wraps/unwraps transparently). Byte-validated
+  offline against a hand-encoded response and live against the lab (u:LAB\Administrator). Faithful
+  read-only recon; no wire divergence. New command ldap-whoami. 424 tests pass.

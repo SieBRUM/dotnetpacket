@@ -139,7 +139,7 @@ src/
     WmiRequests.cs                 #   IWbemLevel1Login::NTLMLogin (6) + IWbemServices::ExecQuery (20)/GetObject (6) request builders
   DotNetPacket.Protocols.Ldap/        # LDAP (RFC 4511) bind + search over TCP
     LdapResultCode.cs              #   bind result codes (strongerAuthRequired, saslBindInProgress)
-    LdapConnection.cs              #   BER LDAPMessage: GSS-SPNEGO NTLM sign+seal bind (NtlmBind, the default recon bind) + signing probe + simple bind (-ldap-simple-bind / -ldaps) + search + add/modify/delete
+    LdapConnection.cs              #   BER LDAPMessage: GSS-SPNEGO NTLM sign+seal bind (NtlmBind, the default recon bind) + signing probe + simple bind (-ldap-simple-bind / -ldaps) + search + add/modify/delete + WhoAmI (RFC 4532 extended op)
     NtlmLdapSealer.cs              #   NTLM SASL sign-and-seal for a GSS-SPNEGO LDAP bind (impacket spnego.SPNEGOCipher): mechListMIC + per-PDU seal/unseal
     LdapSearch.cs                  #   SearchRequest filters (and/or/equality/present/not/extensibleMatch/raw) + SearchResultEntry types
     ILdapSealer.cs                 #   seal/unseal abstraction for a Kerberos (GSS-SPNEGO) bound connection (impl in Examples; keeps Ldap free of Krb5)
@@ -303,6 +303,7 @@ dotnet run --project src/DotNetPacket.Examples -- atexec <target> <command> [por
 dotnet run --project src/DotNetPacket.Examples -- rpc-changepw <target> <newpassword> [port]   # changepasswd (SAMR): change your own password
 dotnet run --project src/DotNetPacket.Examples -- smb-ntlminfo <lab-host> [port]   # DumpNTLMInfo: host/OS/DNS names from the NTLM handshake (no creds)
 dotnet run --project src/DotNetPacket.Examples -- badsuccessor <search|add|delete|modify> <target> [dmsa] [target-ou] [target]   # BadSuccessor dMSA (lab)
+dotnet run --project src/DotNetPacket.Examples -- ldap-whoami <domain-fqdn/user[:password]@host> [port]   # RFC 4532 LDAP "Who am I?" extended op (authzId of the bound identity)
 dotnet run --project src/DotNetPacket.Examples -- get-adcomputers <target> [port]   # GetADComputers: LDAP search for computer objects
 dotnet run --project src/DotNetPacket.Examples -- get-adusers <target> [all] [port]   # GetADUsers: LDAP search for user accounts
 dotnet run --project src/DotNetPacket.Examples -- get-laps <target> [computer] [port]   # GetLAPSPassword: LDAP search for LAPS passwords
