@@ -8,10 +8,9 @@ namespace DotNetPacket.Protocols.Dcerpc;
 /// </summary>
 /// <remarks>
 /// Covers OpenHKLM/GetVersion/OpenKey/CloseKey plus value reads (QueryValue and
-/// EnumValue) and the reg.py write/save path: BaseRegCreateKey, BaseRegSetValue,
-/// BaseRegDeleteKey, BaseRegDeleteValue, and BaseRegSaveKey (the hive-exfil
-/// mechanism secretsdump/regsecrets use). BaseRegQueryInfoKey remains unported
-/// (it faults on standalone Samba); tracked in PORTING_STATUS.
+/// EnumValue), key metadata (BaseRegQueryInfoKey), and the reg.py write/save path:
+/// BaseRegCreateKey, BaseRegSetValue, BaseRegDeleteKey, BaseRegDeleteValue, and
+/// BaseRegSaveKey (the hive-exfil mechanism secretsdump/regsecrets use).
 /// </remarks>
 public static class Winreg
 {
@@ -23,6 +22,7 @@ public static class Winreg
     private const ushort OpnumBaseRegEnumKey = 9;
     private const ushort OpnumBaseRegEnumValue = 10;
     private const ushort OpnumBaseRegOpenKey = 15;
+    private const ushort OpnumBaseRegQueryInfoKey = 16;
     private const ushort OpnumBaseRegQueryValue = 17;
     private const ushort OpnumBaseRegSaveKey = 20;
     private const ushort OpnumBaseRegSetValue = 22;
@@ -47,6 +47,28 @@ public static class Winreg
     private const uint RegCreatedNewKey = 0x00000001;
 
     /// <summary>A registry value read: its REG_* type, raw data, and the call's return code.</summary>
+    /// <summary>
+    /// A parsed MS-RRP BaseRegQueryInfoKey result: a key's metadata. <see cref="LastWriteTime"/> is a
+    /// Windows FILETIME (100-ns ticks since 1601); 0 when the server reports none (e.g. Samba).
+    /// </summary>
+    public sealed record RegKeyInfo(
+        string ClassName,
+        uint SubKeys,
+        uint MaxSubKeyLen,
+        uint MaxClassLen,
+        uint Values,
+        uint MaxValueNameLen,
+        uint MaxValueLen,
+        uint SecurityDescriptorSize,
+        long LastWriteTime,
+        uint Status)
+    {
+        public bool Success => Status == 0;
+
+        /// <summary>The last-write FILETIME as UTC, or null when the server reports 0.</summary>
+        public DateTime? LastWriteUtc => LastWriteTime == 0 ? null : DateTime.FromFileTimeUtc(LastWriteTime);
+    }
+
     public sealed record RegValue(uint Type, byte[] Data, uint ReturnCode)
     {
         public bool Success => ReturnCode == 0;
@@ -109,6 +131,53 @@ public static class Winreg
         var reader = new NdrReader(stub);
         byte[] handle = reader.ReadContextHandle();
         return new ScHandleResult(handle, reader.ReadUInt32());
+    }
+
+    /// <summary>
+    /// BaseRegQueryInfoKey (opnum 16): read an open key's metadata — subkey/value counts, the
+    /// longest subkey/value name lengths, the security-descriptor size and the last-write time.
+    /// Port of impacket's <c>hBaseRegQueryInfoKey</c>; the request's lpClassIn is a one-NUL
+    /// RRP_UNICODE_STRING exactly as impacket sends it. (impacket's own client-side parse trips on
+    /// a server that returns a NULL class buffer — e.g. standalone Samba — but the server reply is
+    /// valid MS-RRP; this parser follows the spec and tolerates the NULL class.)
+    /// </summary>
+    public static RegKeyInfo QueryInfoKey(DcerpcPipe pipe, byte[] hKey)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(hKey);              // hKey [in]
+        ndr.WriteRrpUnicodeString(string.Empty, trailingAlign: false); // lpClassIn (one-NUL, final field)
+        return ParseQueryInfoKey(pipe.Call(OpnumBaseRegQueryInfoKey, ndr.ToArray()));
+    }
+
+    /// <summary>
+    /// Parses a BaseRegQueryInfoKey response: lpClassOut (RRP_UNICODE_STRING = Length/MaxLength +
+    /// Buffer pointer, with the class string deferred when the pointer is non-NULL), then seven
+    /// DWORD counters, the FILETIME last-write time (two DWORDs, not an 8-aligned hyper), and the
+    /// ErrorCode. Exposed for tests / offline analysis.
+    /// </summary>
+    public static RegKeyInfo ParseQueryInfoKey(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        reader.ReadUInt16();                        // lpClassOut.Length (bytes)
+        reader.ReadUInt16();                        // lpClassOut.MaximumLength (bytes)
+        uint classRef = reader.ReadReferent();      // lpClassOut.Buffer pointer
+        string className = classRef != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+
+        uint subKeys = reader.ReadUInt32();
+        uint maxSubKeyLen = reader.ReadUInt32();
+        uint maxClassLen = reader.ReadUInt32();
+        uint values = reader.ReadUInt32();
+        uint maxValueNameLen = reader.ReadUInt32();
+        uint maxValueLen = reader.ReadUInt32();
+        uint securityDescriptorSize = reader.ReadUInt32();
+        uint lastWriteLow = reader.ReadUInt32();    // FILETIME.dwLowDateTime
+        uint lastWriteHigh = reader.ReadUInt32();   // FILETIME.dwHighDateTime
+        uint status = reader.ReadUInt32();          // ErrorCode
+
+        long lastWrite = ((long)lastWriteHigh << 32) | lastWriteLow;
+        return new RegKeyInfo(
+            className, subKeys, maxSubKeyLen, maxClassLen, values,
+            maxValueNameLen, maxValueLen, securityDescriptorSize, lastWrite, status);
     }
 
     /// <summary>

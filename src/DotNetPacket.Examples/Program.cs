@@ -6009,6 +6009,65 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-reginfo":
+    {
+        // Read a registry key's metadata via winreg BaseRegQueryInfoKey: subkey/value counts,
+        // longest name lengths, security-descriptor size, last-write time.
+        Creds _c = Creds.ResolveOrExit(args, 1, "usage: rpc-reginfo <[domain/]user[:password]@host> [subkey] [port]");
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        string subKey = args.Length > ci ? args[ci++] : "SOFTWARE";
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Winreg.Pipe);
+        pipe.Bind(DcerpcInterface.Winreg);
+
+        ScHandleResult hklm = Winreg.OpenHklm(pipe);
+        if (!hklm.Success)
+        {
+            Console.Error.WriteLine($"OpenHKLM failed: 0x{hklm.ReturnCode:X8}");
+            return 1;
+        }
+
+        ScHandleResult key = Winreg.OpenKey(pipe, hklm.Handle, subKey);
+        if (!key.Success)
+        {
+            Console.Error.WriteLine($"OpenKey {subKey} failed: 0x{key.ReturnCode:X8}");
+            return 1;
+        }
+
+        Winreg.RegKeyInfo info = Winreg.QueryInfoKey(pipe, key.Handle);
+        Winreg.CloseKey(pipe, key.Handle);
+        Winreg.CloseKey(pipe, hklm.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        if (!info.Success)
+        {
+            Console.Error.WriteLine($"BaseRegQueryInfoKey failed: 0x{info.Status:X8}");
+            return 1;
+        }
+
+        Console.WriteLine($"HKLM\\{subKey}:");
+        Console.WriteLine($"  subkeys            : {info.SubKeys}  (longest name {info.MaxSubKeyLen} bytes)");
+        Console.WriteLine($"  values             : {info.Values}  (longest name {info.MaxValueNameLen} bytes, longest data {info.MaxValueLen} bytes)");
+        Console.WriteLine($"  security descriptor: {info.SecurityDescriptorSize} bytes");
+        Console.WriteLine($"  last write (UTC)   : {(info.LastWriteUtc?.ToString("u") ?? "(not reported)")}");
+
+        return 0;
+    }
+
     case "rpc-regadd":
     {
         // reg.py "reg add": winreg OpenHKLM -> BaseRegCreateKey(subkey) and, if a value is given,

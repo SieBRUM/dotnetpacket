@@ -2158,3 +2158,11 @@ captures here (what differs, why, and whether it is detection-relevant).
   the same union (uninitialized 0x58dd/0xbdbd/0xbfbfbf filler) — the parser decodes both identically.
   Live-validated against the lab (auditing disabled). Faithful read-only recon; no request divergence.
   New command rpc-auditpol. 426 tests pass.
+- **2026-12-23 — winreg BaseRegQueryInfoKey (key metadata).** Opnum 16: subkey/value counts, longest
+  name lengths, security-descriptor size, last-write FILETIME. Previously tracked as "unported, faults
+  on Samba" — but that fault is stock impacket's own client-side parse tripping on a NULL class buffer;
+  the server reply is valid MS-RRP. The request is byte-faithful to impacket (lpClassIn = one-NUL
+  RRP_UNICODE_STRING); the response parser follows the spec (RRP_UNICODE_STRING + 7 DWORDs + FILETIME as
+  two DWORDs + ErrorCode) and tolerates the NULL class. Byte-validated offline against the real Samba
+  reply and live-validated (HKLM\SOFTWARE: 3 subkeys, SD 120 bytes). New command rpc-reginfo. 427 tests
+  pass.
