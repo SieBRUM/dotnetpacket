@@ -2119,3 +2119,11 @@ captures here (what differs, why, and whether it is detection-relevant).
   response parser is byte-validated offline against a real Samba reply (odd-length buffer + 4-byte
   realignment before the DomainName pointer) and live against the lab (LAB\Administrator). Faithful
   read-only recon; no divergence. New command rpc-whoami. 420 tests pass.
+- **2026-12-23 — netlogon DsrGetDcNameEx + rpc-dclocator (MS-NRPC DC locator).** nltest-style domain
+  recon over the \netlogon pipe: resolve a domain FQDN to its DC name/address, site and forest
+  (MS-NRPC DsrGetDcNameEx, opnum 27 — note 34 is DsrGetDcNameEx2). New Nrpc.cs + the Netlogon interface
+  (UUID 12345678-...-01234567cffb). The DOMAIN_CONTROLLER_INFOW parser (inline referents + 16-byte GUID
+  + flags, then six deferred strings) is byte-validated offline against a real Samba reply and live
+  against the lab: lab.local -> DC \\VM / \\127.0.0.1, forest lab.local, site Default-First-Site-Name,
+  flags 0x800013FD, matching impacket. Faithful read-only recon; no wire divergence. New command
+  rpc-dclocator. 421 tests pass.

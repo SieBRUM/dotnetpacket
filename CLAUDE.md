@@ -113,6 +113,7 @@ src/
     SmbExecCommand.cs              #   smbexec: service binPath builder — same behaviour as impacket, deliberately divergent string tokens (see WIRE_DIFF)
     Winreg.cs                      #   winreg remote registry (MS-RRP): OpenHKLM/GetVersion/OpenKey/QueryValue/EnumValue/EnumKey/Close + write/save: CreateKey/SetValue/DeleteKey/DeleteValue/SaveKey (reg.py; SaveKey = secretsdump hive-grab)
     Tsch.cs                        #   Task Scheduler (MS-TSCH) SchRpcRegisterTask/Run/Delete/GetLastRunInfo + atexec task XML (same behaviour as impacket, deliberately divergent IOC constants; see WIRE_DIFF) (Windows-only)
+    Nrpc.cs                        #   netlogon (MS-NRPC) DsrGetDcNameEx DC-locator (nltest-style domain recon; opnum 27)
     Mgmt.cs                        #   rpc_mgmt inq_if_ids (rpcdump: enumerate registered interfaces)
     Epm.cs                         #   endpoint mapper ept_map (resolve an interface to its TCP port)
     Drsuapi.cs                     #   DRSUAPI (MS-DRSR): DRSBind/DRSDomainControllerInfo/DRSCrackNames/DRSGetNCChanges (EXOP_REPL_OBJ) — DCSync replication (secretsdump)
@@ -269,6 +270,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-privs <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-accountrights <target> <sid>   # LsarEnumerateAccountRights (rights granted to a SID)
 dotnet run --project src/DotNetPacket.Examples -- rpc-rightholders <target> <right>   # LsarEnumerateAccountsWithUserRight (accounts holding a privilege, e.g. SeDebugPrivilege)
 dotnet run --project src/DotNetPacket.Examples -- rpc-whoami <target>   # LsarGetUserName: the principal the target resolves you to (LSA whoami)
+dotnet run --project src/DotNetPacket.Examples -- rpc-dclocator <target> <domain-fqdn>   # netlogon DsrGetDcNameEx: locate a domain's DC (name/address/site/forest; nltest)
 dotnet run --project src/DotNetPacket.Examples -- rpc-privlookup <target> <privilege-name|luid>   # LsarLookupPrivilegeValue/Name (name<->LUID)
 dotnet run --project src/DotNetPacket.Examples -- rpc-lookupsid <target>
 dotnet run --project src/DotNetPacket.Examples -- lookupsid <target> [maxRid=1100] [port]   # lookupsid: RID cycling via LsarLookupSids (account enumeration)

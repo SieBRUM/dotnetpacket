@@ -4323,6 +4323,53 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-dclocator":
+    {
+        // nltest-style DC locator via MS-NRPC DsrGetDcNameEx over the \netlogon pipe: resolve a domain
+        // to its DC name/address, site and forest. Read-only domain recon.
+        const string dlUsage = "usage: rpc-dclocator <[domain/]user[:password]@host> <domain-fqdn> [port]   (e.g. LAB/Administrator@127.0.0.1 lab.local)";
+        Creds _c = Creds.ResolveOrExit(args, 1, dlUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        if (ci >= args.Length) { Console.Error.WriteLine(dlUsage); return 2; }
+        string targetDomain = args[ci++];
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Netlogon.Pipe);
+        pipe.Bind(DcerpcInterface.Netlogon);
+
+        (DomainControllerInfo? info, uint status) = Nrpc.GetDcNameEx(pipe, targetDomain);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        if (status != 0 || info is null)
+        {
+            Console.Error.WriteLine($"DsrGetDcNameEx failed: 0x{status:X8}");
+            return 1;
+        }
+
+        Console.WriteLine($"DC locator for {targetDomain} via {host}:");
+        Console.WriteLine($"  DC name    : {info.DomainControllerName}");
+        Console.WriteLine($"  DC address : {info.DomainControllerAddress}");
+        Console.WriteLine($"  Domain     : {info.DomainName}");
+        Console.WriteLine($"  Forest     : {info.DnsForestName}");
+        Console.WriteLine($"  DC site    : {info.DcSiteName}");
+        Console.WriteLine($"  Client site: {info.ClientSiteName}");
+        Console.WriteLine($"  Flags      : 0x{info.Flags:X8}");
+        return 0;
+    }
+
     case "rpc-privlookup":
     {
         // Resolve a privilege name <-> its LUID via lsarpc LsarLookupPrivilegeValue (opnum 31)

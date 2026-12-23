@@ -108,6 +108,13 @@ public sealed record DcerpcInterface(string Name, Guid Uuid, ushort VersionMajor
         new("winreg", new Guid("338cd001-2244-31f1-aaaa-900038001003"), 1, 0, "winreg");
 
     /// <summary>
+    /// The Netlogon remote protocol (MS-NRPC), reached over the <c>\netlogon</c> named pipe. Here only
+    /// the unauthenticated DC-locator opnums (DsrGetDcNameEx) are used — nltest-style domain recon.
+    /// </summary>
+    public static readonly DcerpcInterface Netlogon =
+        new("netlogon", new Guid("12345678-1234-abcd-ef00-01234567cffb"), 1, 0, "netlogon");
+
+    /// <summary>
     /// The Task Scheduler service (ITaskSchedulerService, MS-TSCH), reached over the
     /// <c>\atsvc</c> named pipe. Used by atexec for remote command execution. Windows-only —
     /// Samba does not implement it.
