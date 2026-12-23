@@ -2191,3 +2191,8 @@ captures here (what differs, why, and whether it is detection-relevant).
   member count, description. A composition over the already-tested Search path — no new wire decode.
   Live-validated against the lab (Domain Admins, Schema Admins, builtin aliases). Faithful read-only
   recon; no divergence. New command get-adgroups. 433 tests pass.
+- **2026-12-23 — get-adspns (LDAP servicePrincipalName enumeration).** LDAP search for user accounts
+  carrying an SPN ((&(objectClass=user)(servicePrincipalName=*))) — the target-selection step of
+  GetUserSPNs (Kerberoast candidates). A composition over the already-tested Search path. Live-validated
+  against the lab (krbtgt, VM$). Faithful read-only recon; no divergence. New command get-adspns.
+  433 tests pass.

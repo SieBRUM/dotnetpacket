@@ -1870,6 +1870,53 @@ switch (args[0])
         return 0;
     }
 
+    case "get-adspns":
+    {
+        // LDAP-search a DC for accounts that carry a servicePrincipalName — the target-selection
+        // step of GetUserSPNs (Kerberoast candidates). Read-only recon; no divergence.
+        const string gsUsage = "usage: get-adspns <domain-fqdn/user[:password]@host> [port]   (e.g. lab.local/Administrator:'LabAdm1n!Pass'@127.0.0.1)";
+        Creds _c = Creds.ResolveOrExit(args, 1, gsUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(gsUsage); return 2; }
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 389;
+
+        string baseDn = "dc=" + domainFqdn.Replace(".", ",dc=");
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        // Accounts with an SPN (excluding plain computer objects), as GetUserSPNs selects them.
+        LdapFilter filter = LdapFilter.AllOf(
+            LdapFilter.Equal("objectClass", "user"),
+            LdapFilter.PresentOf("servicePrincipalName"));
+        string[] attrs = { "sAMAccountName", "servicePrincipalName", "memberOf" };
+        IReadOnlyList<SearchEntry> entries = ldap.Search(baseDn, filter, attrs, pageSize: 1000);
+
+        Console.WriteLine($"Querying {host} ({baseDn}) for accounts with servicePrincipalName (GetUserSPNs target set)");
+        Console.WriteLine();
+        int total = 0;
+        foreach (SearchEntry e in entries)
+        {
+            SearchAttribute? spns = e.Attributes.FirstOrDefault(a => a.Type == "servicePrincipalName");
+            if (spns is null || spns.Values.Count == 0) continue;
+            Console.WriteLine($"{e.Get("sAMAccountName")}:");
+            foreach (byte[] v in spns.Values)
+            {
+                Console.WriteLine($"    {System.Text.Encoding.UTF8.GetString(v)}");
+                total++;
+            }
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"{entries.Count} account(s), {total} SPN(s).");
+        return 0;
+    }
+
     case "get-adgroups":
     {
         // LDAP-search a DC for group objects and print sAMAccountName / scope+type / member count /
