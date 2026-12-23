@@ -312,6 +312,7 @@ dotnet run --project src/DotNetPacket.Examples -- ldap-rootdse <domain-fqdn/user
 dotnet run --project src/DotNetPacket.Examples -- get-adcomputers <target> [port]   # GetADComputers: LDAP search for computer objects
 dotnet run --project src/DotNetPacket.Examples -- get-adgroups <target> [port]   # LDAP search for group objects (scope/type, member count, description)
 dotnet run --project src/DotNetPacket.Examples -- get-adspns <target> [port]   # LDAP search for accounts with servicePrincipalName (GetUserSPNs target set)
+dotnet run --project src/DotNetPacket.Examples -- get-gpos <target> [port]   # LDAP search for Group Policy objects (display name, SYSVOL path, version)
 dotnet run --project src/DotNetPacket.Examples -- get-adusers <target> [all] [port]   # GetADUsers: LDAP search for user accounts
 dotnet run --project src/DotNetPacket.Examples -- get-laps <target> [computer] [port]   # GetLAPSPassword: LDAP search for LAPS passwords
 dotnet run --project src/DotNetPacket.Examples -- get-npusers <target> [target-user] [port]   # GetNPUsers: AS-REP roast accounts without pre-auth

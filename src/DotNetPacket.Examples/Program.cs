@@ -1870,6 +1870,44 @@ switch (args[0])
         return 0;
     }
 
+    case "get-gpos":
+    {
+        // LDAP-search a DC for Group Policy objects (groupPolicyContainer): display name, the
+        // SYSVOL path, and version. Read-only recon; no divergence.
+        const string gpUsage = "usage: get-gpos <domain-fqdn/user[:password]@host> [port]   (e.g. lab.local/Administrator:'LabAdm1n!Pass'@127.0.0.1)";
+        Creds _c = Creds.ResolveOrExit(args, 1, gpUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(gpUsage); return 2; }
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 389;
+
+        string baseDn = "dc=" + domainFqdn.Replace(".", ",dc=");
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        LdapFilter filter = LdapFilter.Equal("objectClass", "groupPolicyContainer");
+        string[] attrs = { "displayName", "cn", "gPCFileSysPath", "versionNumber", "flags" };
+        IReadOnlyList<SearchEntry> entries = ldap.Search(baseDn, filter, attrs, pageSize: 1000);
+
+        Console.WriteLine($"Querying {host} ({baseDn}) for Group Policy objects");
+        Console.WriteLine();
+        foreach (SearchEntry e in entries)
+        {
+            Console.WriteLine($"{e.Get("displayName")}  {e.Get("cn")}");
+            Console.WriteLine($"    path    : {e.Get("gPCFileSysPath")}");
+            Console.WriteLine($"    version : {e.Get("versionNumber")}   flags: {e.Get("flags")}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"{entries.Count} GPO(s).");
+        return 0;
+    }
+
     case "get-adspns":
     {
         // LDAP-search a DC for accounts that carry a servicePrincipalName — the target-selection

@@ -2196,3 +2196,7 @@ captures here (what differs, why, and whether it is detection-relevant).
   GetUserSPNs (Kerberoast candidates). A composition over the already-tested Search path. Live-validated
   against the lab (krbtgt, VM$). Faithful read-only recon; no divergence. New command get-adspns.
   433 tests pass.
+- **2026-12-23 — get-gpos (LDAP Group Policy enumeration).** LDAP search for groupPolicyContainer
+  objects: displayName, GUID cn, gPCFileSysPath (SYSVOL), versionNumber, flags. A composition over the
+  already-tested Search path. Live-validated against the lab (Default Domain Policy + Default Domain
+  Controllers Policy). Faithful read-only recon; no divergence. New command get-gpos. 433 tests pass.
