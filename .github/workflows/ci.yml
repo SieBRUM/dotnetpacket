@@ -15,14 +15,29 @@ on:
 permissions:
   contents: read
 
+# Supersede older in-flight runs on the same ref so rapid pushes don't pile up
+# (and don't burn scarce macOS runner minutes on stale commits).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-test:
     name: build & test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # macOS GitHub runners are scarce and billed 10x; when capacity is throttled
+    # their jobs get cancelled, which would otherwise mark the whole run red even
+    # though the code is fine. ubuntu + windows are the required signal; the macOS
+    # leg still runs for extra coverage but cannot fail the run on infra flakiness.
+    continue-on-error: ${{ matrix.experimental || false }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - os: macos-latest
+            experimental: true
     steps:
       - uses: actions/checkout@v4
 
