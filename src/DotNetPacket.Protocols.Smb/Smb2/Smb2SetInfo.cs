@@ -69,3 +69,31 @@ public static class FileBasicInformation
         return (Smb2FileAttributes)reader.ReadUInt32();
     }
 }
+
+/// <summary>SET_INFO FileInformationClass values (MS-FSCC 2.4) used by the smbclient write path.</summary>
+public static class FileInformationClass
+{
+    public const byte FileRenameInformation = 10;
+    public const byte FileDispositionInformation = 13;
+    public const byte FileEndOfFileInformation = 20;
+}
+
+/// <summary>
+/// FILE_RENAME_INFORMATION (MS-FSCC 2.4.37.2, SMB2 form): the SET_INFO buffer that renames/moves an
+/// open file. Port of impacket's rename path (<c>smbclient.py rename</c> / <c>SMBConnection.rename</c>).
+/// </summary>
+public static class FileRenameInformation
+{
+    /// <summary>Builds a FILE_RENAME_INFORMATION buffer targeting <paramref name="newPath"/> (UTF-16LE, not NUL-terminated).</summary>
+    public static byte[] Build(string newPath, bool replaceIfExists = true)
+    {
+        byte[] name = System.Text.Encoding.Unicode.GetBytes(newPath);
+        var writer = new ByteWriter(ByteOrder.Little);
+        writer.WriteByte(replaceIfExists ? (byte)1 : (byte)0); // ReplaceIfExists
+        writer.WriteBytes(new byte[7]);                         // Reserved
+        writer.WriteUInt64(0);                                  // RootDirectory
+        writer.WriteUInt32((uint)name.Length);                  // FileNameLength (bytes)
+        writer.WriteBytes(name);                                // FileName
+        return writer.ToArray();
+    }
+}

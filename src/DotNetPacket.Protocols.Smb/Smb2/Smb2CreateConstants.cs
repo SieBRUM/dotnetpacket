@@ -91,6 +91,9 @@ public enum Smb2AccessMask : uint
 
     /// <summary>FILE_GENERIC_READ expanded (what a real client sends to read a file).</summary>
     FileGenericRead = FileReadData | FileReadEa | FileReadAttributes | ReadControl | Synchronize,
+
+    /// <summary>FILE_GENERIC_WRITE expanded (what a real client sends to write a file).</summary>
+    FileGenericWrite = FileWriteData | FileAppendData | FileWriteEa | FileWriteAttributes | ReadControl | Synchronize,
 }
 
 /// <summary>File attributes (MS-FSCC 2.6).</summary>

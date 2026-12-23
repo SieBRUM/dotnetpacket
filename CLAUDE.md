@@ -88,13 +88,13 @@ src/
     Smb2/Smb2QueryDirectory.cs     #   SMB2 QUERY_DIRECTORY (dir listing) — defaults to FileIdBothDirectoryInformation (0x25) like Windows (impacket never uses 0x25); class-aware parser (0x01/0x03/0x25)
     Smb2/Smb2QueryInfo.cs          #   SMB2 QUERY_INFO (file / filesystem metadata)
     Smb2/Smb2Write.cs              #   SMB2 WRITE request/response
-    Smb2/Smb2SetInfo.cs            #   SMB2 SET_INFO + FILE_BASIC_INFORMATION (attrib)
+    Smb2/Smb2SetInfo.cs            #   SMB2 SET_INFO + FILE_BASIC_INFORMATION (attrib) + FILE_RENAME_INFORMATION (smbclient rename)
     Smb2/Smb2Ioctl.cs              #   SMB2 IOCTL + FSCTL codes (pipe transceive)
     Smb2/Smb2Flags.cs              #   header/session/share flag + enum coverage
     Smb2/Smb2CreateConstants.cs    #   access mask, disposition, options, file attributes
     Smb2/Smb2Crypto.cs             #   preauth integrity, SP800-108 KDF, AES-CMAC + AES-GMAC signing (server-selected), cipher-key derivation
     Smb2/Smb2Transform.cs          #   SMB3 TRANSFORM_HEADER: AES-128/256-CCM/GCM message encryption (encrypt=required shares)
-    Smb2/Smb2Client.cs             #   full session: NEGOTIATE..SESSION_SETUP..TREE_CONNECT..READ/WRITE/IOCTL (+ credit model: multi-credit charge + ramping window) (+ relay-client token methods)
+    Smb2/Smb2Client.cs             #   full session: NEGOTIATE..SESSION_SETUP..TREE_CONNECT..READ/WRITE/IOCTL (+ credit model: multi-credit charge + ramping window) (+ relay-client token methods) (+ smbclient write path: WriteFile/MakeDirectory/RemoveDirectory/Rename/DeleteFile)
     Smb2/Smb2RelayServer.cs        #   ntlmrelayx SMB->SMB relay server + IRelayTarget (lab, owner-authorised)
   DotNetPacket.Protocols.Dcerpc/      # DCERPC (MS-RPCE) over SMB named pipes
     DcerpcConstants.cs             #   PDU types, flags, NDR syntax, well-known interfaces
@@ -243,6 +243,11 @@ dotnet run --project src/DotNetPacket.Examples -- smb2-connect <target> <share>
 dotnet run --project src/DotNetPacket.Examples -- smb2-cat <target> <share> <path>
 dotnet run --project src/DotNetPacket.Examples -- smb2-ls <target> <share> [path]
 dotnet run --project src/DotNetPacket.Examples -- smb2-info <target> <share>
+dotnet run --project src/DotNetPacket.Examples -- smb2-put <target> <share> <local-path> <remote-path> [port]   # smbclient put: upload a file (CREATE OverwriteIf + WRITE) (lab, write)
+dotnet run --project src/DotNetPacket.Examples -- smb2-mkdir <target> <share> <path> [port]   # smbclient mkdir: create a directory (lab, write)
+dotnet run --project src/DotNetPacket.Examples -- smb2-rmdir <target> <share> <path> [port]   # smbclient rmdir: remove a directory (lab, write)
+dotnet run --project src/DotNetPacket.Examples -- smb2-rm <target> <share> <path> [port]   # smbclient rm: delete a file (DELETE_ON_CLOSE) (lab, write)
+dotnet run --project src/DotNetPacket.Examples -- smb2-mv <target> <share> <old-path> <new-path> [port]   # smbclient rename: SET_INFO FILE_RENAME_INFORMATION (lab, write)
 dotnet run --project src/DotNetPacket.Examples -- smb-attrib <target> <share> <path>   # attrib: query DOS attributes
 dotnet run --project src/DotNetPacket.Examples -- smb-attrib-set <target> <share> <path> <attrs>   # attrib: set DOS attributes
 dotnet run --project src/DotNetPacket.Examples -- dcerpc-bind <target> [interface]

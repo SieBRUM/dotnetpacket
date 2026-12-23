@@ -241,6 +241,108 @@ switch (args[0])
         return 0;
     }
 
+    case "smb2-put":
+    case "smb2-mkdir":
+    case "smb2-rmdir":
+    case "smb2-rm":
+    case "smb2-mv":
+    {
+        // The smbclient.py write path over SMB2: put (upload), mkdir, rmdir, rm (delete file),
+        // mv (rename). Plain SMB2 CREATE/WRITE/SET_INFO/CLOSE — faithful (the realistic divergences
+        // ride in NEGOTIATE/SESSION_SETUP/CREATE contexts already). Lab write ops against a share.
+        string verb = args[0];
+        string usage = verb switch
+        {
+            "smb2-put" => "usage: smb2-put <[domain/]user[:password]@host> <share> <local-path> <remote-path> [port]",
+            "smb2-mv" => "usage: smb2-mv <[domain/]user[:password]@host> <share> <old-path> <new-path> [port]",
+            _ => $"usage: {verb} <[domain/]user[:password]@host> <share> <path> [port]",
+        };
+        Creds _c = Creds.ResolveOrExit(args, 1, usage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        bool twoPathVerb = verb is "smb2-put" or "smb2-mv";
+        int needed = twoPathVerb ? 3 : 2; // share + (2 paths | 1 path)
+        if (ci + needed > args.Length)
+        {
+            Console.Error.WriteLine(usage);
+            return 2;
+        }
+
+        string share = args[ci++];
+        string pathA = args[ci++];
+        string pathB = twoPathVerb ? args[ci++] : string.Empty;
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult tree = client.TreeConnect($@"\\{host}\{share}");
+        if (!tree.Connected)
+        {
+            Console.Error.WriteLine($"Tree connect failed: {NtStatus.Describe(tree.Status)}");
+            return 1;
+        }
+
+        try
+        {
+            uint status;
+            string what;
+            switch (verb)
+            {
+                case "smb2-put":
+                {
+                    if (!File.Exists(pathA))
+                    {
+                        Console.Error.WriteLine($"Local file not found: {pathA}");
+                        return 2;
+                    }
+
+                    byte[] data = File.ReadAllBytes(pathA);
+                    status = client.WriteFile(tree.TreeId, pathB, data);
+                    what = $@"put {pathA} -> \\{host}\{share}\{pathB} ({data.Length} bytes)";
+                    break;
+                }
+
+                case "smb2-mkdir":
+                    status = client.MakeDirectory(tree.TreeId, pathA);
+                    what = $@"mkdir \\{host}\{share}\{pathA}";
+                    break;
+                case "smb2-rmdir":
+                    status = client.RemoveDirectory(tree.TreeId, pathA);
+                    what = $@"rmdir \\{host}\{share}\{pathA}";
+                    break;
+                case "smb2-rm":
+                    status = client.DeleteFile(tree.TreeId, pathA);
+                    what = $@"rm \\{host}\{share}\{pathA}";
+                    break;
+                default: // smb2-mv
+                    status = client.Rename(tree.TreeId, pathA, pathB);
+                    what = $@"mv \\{host}\{share}\{pathA} -> {pathB}";
+                    break;
+            }
+
+            if (status == NtStatus.Success)
+            {
+                Console.WriteLine($"OK: {what} (signing={(login.Signed ? "on" : "off")}).");
+                return 0;
+            }
+
+            Console.Error.WriteLine($"Failed: {what}: {NtStatus.Describe(status)}");
+            return 1;
+        }
+        finally
+        {
+            client.TreeDisconnect(tree.TreeId);
+        }
+    }
+
     case "dcerpc-bind":
     {
         // NEGOTIATE + SESSION_SETUP + TREE_CONNECT(IPC$) + open pipe + DCERPC BIND.

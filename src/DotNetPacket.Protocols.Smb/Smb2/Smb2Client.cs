@@ -811,6 +811,121 @@ public sealed class Smb2Client : IDisposable
         return NtStatus.Success;
     }
 
+    /// <summary>
+    /// Uploads a whole file (the smbclient <c>put</c> path): CREATE with FILE_OVERWRITE_IF and
+    /// FILE_GENERIC_WRITE, WRITE the content in MaxWriteSize-capped chunks (a real client writes
+    /// large blocks, charging multiple credits), then CLOSE. Returns the CREATE status.
+    /// </summary>
+    public uint WriteFile(uint treeId, string path, byte[] data)
+    {
+        Smb2CreateResult create = Create(
+            treeId,
+            path,
+            Smb2AccessMask.FileGenericWrite,
+            Smb2CreateDisposition.OverwriteIf,
+            Smb2CreateOptions.NonDirectoryFile);
+        if (!create.Succeeded)
+        {
+            return create.Status;
+        }
+
+        try
+        {
+            int chunk = (int)Math.Min(1024 * 1024u, _maxWriteSize == 0 ? 65536u : _maxWriteSize);
+            long offset = 0;
+            while (offset < data.Length)
+            {
+                int want = (int)Math.Min(chunk, data.Length - offset);
+                byte[] slice = data[(int)offset..((int)offset + want)];
+                // Write returns the server's byte count (0 on failure), not an NT status.
+                uint written = Write(treeId, create.Response.FileId, offset, slice);
+                if (written == 0)
+                {
+                    return 0xC00000E9u; // STATUS_UNEXPECTED_IO_ERROR (Write collapsed the real status to a 0 count)
+                }
+
+                offset += written;
+            }
+
+            return NtStatus.Success;
+        }
+        finally
+        {
+            Close(treeId, create.Response.FileId);
+        }
+    }
+
+    /// <summary>
+    /// Creates a directory (the smbclient <c>mkdir</c> path): CREATE with FILE_CREATE disposition and
+    /// FILE_DIRECTORY_FILE. Returns the CREATE status (Success if it was created).
+    /// </summary>
+    public uint MakeDirectory(uint treeId, string path)
+    {
+        Smb2CreateResult create = Create(
+            treeId,
+            path,
+            Smb2AccessMask.FileGenericWrite | Smb2AccessMask.FileReadAttributes,
+            Smb2CreateDisposition.Create,
+            Smb2CreateOptions.DirectoryFile);
+        if (!create.Succeeded)
+        {
+            return create.Status;
+        }
+
+        Close(treeId, create.Response.FileId);
+        return NtStatus.Success;
+    }
+
+    /// <summary>
+    /// Removes a directory (the smbclient <c>rmdir</c> path): open it with DELETE access,
+    /// FILE_DIRECTORY_FILE and FILE_DELETE_ON_CLOSE, then CLOSE. Returns the CREATE status.
+    /// </summary>
+    public uint RemoveDirectory(uint treeId, string path)
+    {
+        Smb2CreateResult create = Create(
+            treeId,
+            path,
+            Smb2AccessMask.Delete,
+            Smb2CreateDisposition.Open,
+            Smb2CreateOptions.DirectoryFile | Smb2CreateOptions.DeleteOnClose);
+        if (!create.Succeeded)
+        {
+            return create.Status;
+        }
+
+        Close(treeId, create.Response.FileId);
+        return NtStatus.Success;
+    }
+
+    /// <summary>
+    /// Renames/moves a file (the smbclient <c>rename</c> path): open the source with DELETE access,
+    /// SET_INFO FILE_RENAME_INFORMATION to the new path, then CLOSE. Returns the SET_INFO status
+    /// (or the CREATE status if the open failed).
+    /// </summary>
+    public uint Rename(uint treeId, string path, string newPath, bool replaceIfExists = true)
+    {
+        Smb2CreateResult create = Create(
+            treeId,
+            path,
+            Smb2AccessMask.Delete | Smb2AccessMask.Synchronize | Smb2AccessMask.FileReadAttributes,
+            Smb2CreateDisposition.Open,
+            Smb2CreateOptions.NonDirectoryFile);
+        if (!create.Succeeded)
+        {
+            return create.Status;
+        }
+
+        try
+        {
+            byte[] buffer = FileRenameInformation.Build(newPath, replaceIfExists);
+            return SetInfo(treeId, create.Response.FileId, Smb2InfoType.File, FileInformationClass.FileRenameInformation, buffer);
+        }
+        finally
+        {
+            Close(treeId, create.Response.FileId);
+        }
+    }
+
     private (byte[] Response, Smb2Header Header) Exchange(Smb2Command command, uint treeId, byte[] body, int dataPayload = 0)
     {
         var header = new Smb2Header

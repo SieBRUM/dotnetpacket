@@ -2076,3 +2076,14 @@ captures here (what differs, why, and whether it is detection-relevant).
   NTLM/SSPI challenge-response leg — no SQL Server runs in the lab (Samba serves none), mirroring the
   DCOM/WMI offline-only precedent; the LOGIN7 fingerprint itself is byte-exact and wire-verified.
   410 tests pass.
+- **2026-12-23 — smbclient write path: smb2-put/mkdir/rmdir/rm/mv.** Rounds out the SMB2 file client
+  past the read side (smb2-cat/ls/info) with the write operations from impacket's smbclient.py:
+  `WriteFile` (CREATE FILE_OVERWRITE_IF + FILE_GENERIC_WRITE + chunked WRITE), `MakeDirectory`
+  (CREATE FILE_CREATE + FILE_DIRECTORY_FILE), `RemoveDirectory` (DELETE + FILE_DIRECTORY_FILE +
+  DELETE_ON_CLOSE), `DeleteFile` (already present), and `Rename` (SET_INFO FILE_RENAME_INFORMATION).
+  Added a `FileGenericWrite` composite access mask and FILE_RENAME_INFORMATION (byte-exact vs
+  impacket `smb3structs.FILE_RENAME_INFORMATION_TYPE_2`). These are faithful SMB2 — the realistic
+  divergences already ride in NEGOTIATE/SESSION_SETUP/CREATE contexts, so no new fingerprint. Live
+  end-to-end against the lab Samba DC (sysvol share): mkdir → put → cat (content verified) → mv →
+  ls (rename confirmed) → rm → rmdir, self-cleaning. New commands smb2-put/smb2-mkdir/smb2-rmdir/
+  smb2-rm/smb2-mv. 413 tests pass. Lab-only (write).
