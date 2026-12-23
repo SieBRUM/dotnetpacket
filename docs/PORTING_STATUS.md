@@ -2087,3 +2087,12 @@ captures here (what differs, why, and whether it is detection-relevant).
   end-to-end against the lab Samba DC (sysvol share): mkdir → put → cat (content verified) → mv →
   ls (rename confirmed) → rm → rmdir, self-cleaning. New commands smb2-put/smb2-mkdir/smb2-rmdir/
   smb2-rm/smb2-mv. 413 tests pass. Lab-only (write).
+- **2026-12-23 — wkssvc NetrWkstaUserEnum + rpc-loggedon (netview/enum4linux).** Adds the "who is
+  logged on" recon call (MS-WKST opnum 2, level 1): WKSTA_USER_INFO_1 entries (username, logon
+  domain, other domains, logon server) over \pipe\wkssvc. The level-1 response parser (container →
+  conformant array → deferred LPWSTR strings) is byte-validated offline against an impacket-marshalled
+  `NetrWkstaUserEnumResponse` with one user. Samba does not implement this opnum — it returns
+  nca_s_op_rng_error (0x1C010002) — and stock impacket's `hNetrWkstaUserEnum` gets the identical fault
+  against the same lab, so the port has exact wire parity; `rpc-loggedon` catches the fault and reports
+  it cleanly (a real Windows target answers). Faithful read-only recon; no divergence. New command
+  rpc-loggedon. 415 tests pass.

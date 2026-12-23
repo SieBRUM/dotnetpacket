@@ -3696,6 +3696,58 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-loggedon":
+    {
+        // netview/enum4linux "who is logged on": wkssvc NetrWkstaUserEnum level 1 — the interactively
+        // logged-on users (username, logon domain, logon server) over \pipe\wkssvc. Read-only recon.
+        Creds _c = Creds.ResolveOrExit(args, 1, $"usage: {args[0]} <[domain/]user[:password]@host> [port]");
+        string host = _c.Host;
+        string user = _c.User;
+        string password = _c.PasswordOrEmpty;
+        string domain = _c.DomainOrEmpty;
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe wkssvc = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Wkssvc.Pipe);
+        wkssvc.Bind(DcerpcInterface.Wkssvc);
+        try
+        {
+            IReadOnlyList<WkstaUserInfo1> loggedOn = Wkssvc.NetrWkstaUserEnum(wkssvc);
+            Console.WriteLine($"Logged-on users on {host} (wkssvc NetrWkstaUserEnum level 1, {loggedOn.Count}):");
+            foreach (WkstaUserInfo1 u in loggedOn)
+            {
+                string acct = u.LogonDomain.Length > 0 ? $@"{u.LogonDomain}\{u.UserName}" : u.UserName;
+                string server = u.LogonServer.Length > 0 ? $"  (logon server {u.LogonServer})" : string.Empty;
+                Console.WriteLine($"  {acct}{server}");
+            }
+        }
+        catch (DcerpcFaultException fault)
+        {
+            // Samba's wkssvc does not implement NetrWkstaUserEnum (opnum 2) — it returns
+            // nca_s_op_rng_error (0x1C010002), identically to stock impacket. The call still went
+            // on the wire; a real Windows target answers it. See docs/WIRE_DIFF.md.
+            Console.WriteLine($"Server did not answer NetrWkstaUserEnum: {fault.Message}");
+            Console.WriteLine("  (Samba does not implement wkssvc opnum 2; stock impacket gets the same fault.)");
+        }
+        finally
+        {
+            wkssvc.Close();
+            client.TreeDisconnect(ipc.TreeId);
+        }
+
+        return 0;
+    }
+
     case "machine-role":
     {
         // machine_role.py (MS-DSSP): retrieve the host's machine role and primary-domain details

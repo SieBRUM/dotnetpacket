@@ -105,7 +105,7 @@ src/
     DcerpcRequest.cs               #   REQUEST / RESPONSE / FAULT PDUs (+ sign/seal path)
     Ndr/NdrWriter.cs / NdrReader.cs #  NDR marshalling (alignment, referents, handles, strings)
     Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrSessionEnum (session recon) + NetrServerGetInfo (levels 101 + 102)
-    Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon)
+    Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon) + NetrWkstaUserEnum (logged-on users; netview/enum4linux)
     Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2 (name->SID)
     Samr.cs                        #   samr connect/enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd)
@@ -260,6 +260,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-svcstatus <target> <servic
 dotnet run --project src/DotNetPacket.Examples -- rpc-svcctl <target>
 dotnet run --project src/DotNetPacket.Examples -- smbexec <target> <command> [share=C$] [port]   # smbexec: command exec via a one-shot svcctl service (lab-only exec)
 dotnet run --project src/DotNetPacket.Examples -- rpc-hostinfo <target>
+dotnet run --project src/DotNetPacket.Examples -- rpc-loggedon <target>   # netview/enum4linux: wkssvc NetrWkstaUserEnum level 1 (interactively logged-on users)
 dotnet run --project src/DotNetPacket.Examples -- machine-role <target> [port]   # machine_role (MS-DSSP): host role + primary-domain details
 dotnet run --project src/DotNetPacket.Examples -- rpc-srvinfo <target>   # srvsvc NetrServerGetInfo level 102 (server tunables)
 dotnet run --project src/DotNetPacket.Examples -- rpc-lsa <target>
