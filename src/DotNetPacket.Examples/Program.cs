@@ -6110,6 +6110,46 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-lookupnames3":
+    {
+        // Name->SID recon via lsat LsarLookupNames3 (opnum 68) — the variant current Windows
+        // clients use. The EX2 translated-SID records return the full SID per entry.
+        Creds _c = Creds.ResolveOrExit(args, 1, "usage: rpc-lookupnames3 <[domain/]user[:password]@host> [names-csv] [port]");
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        string[] names = args.Length > ci ? args[ci++].Split(',') : new[] { "Administrator", "Guest", "Domain Admins" };
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Lsarpc.Pipe);
+        pipe.Bind(DcerpcInterface.Lsarpc);
+
+        ScHandleResult policy = Lsarpc.OpenPolicy2(pipe);
+        IReadOnlyList<LsaResolvedName> resolved = Lsat.LookupNames3(pipe, policy.Handle, names);
+        Lsarpc.Close(pipe, policy.Handle);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        Console.WriteLine($"Name lookups (LookupNames3) on {host}:");
+        foreach (LsaResolvedName r in resolved)
+        {
+            bool ok = r.Use != SidNameUse.Unknown && r.Use != SidNameUse.Invalid && !string.IsNullOrEmpty(r.Sid);
+            Console.WriteLine($"  {r.InputName,-20} {(ok ? $"{r.Sid} ({r.Use})" : "(unresolved)")}");
+        }
+
+        return 0;
+    }
+
     case "rpc-reg":
     {
         // Remote-registry recon via winreg (MS-RRP): open HKLM, read its version,

@@ -38,6 +38,7 @@ public static class Lsat
     private const ushort OpnumLsarLookupSids = 15;
     private const ushort OpnumLsarLookupSids2 = 57;
     private const ushort OpnumLsarLookupNames2 = 58;
+    private const ushort OpnumLsarLookupNames3 = 68;
     private const ushort LsapLookupWksta = 1; // LSAP_LOOKUP_LEVEL
 
     // LookupOptions / ClientRevision for the "2" call. A modern Windows client sends
@@ -201,6 +202,19 @@ public static class Lsat
         return ParseLookupNames(stub, names, extended: true);
     }
 
+    /// <summary>
+    /// LsarLookupNames3 (opnum 68): the name->SID call current Windows clients use. Same request
+    /// shape as LookupNames2 (LookupOptions + ClientRevision), but the response carries the EX2
+    /// translated-SID records — each entry holds a <b>complete</b> PRPC_SID rather than a domain
+    /// index + RID, so the full SID is returned directly. Port of impacket's <c>hLsarLookupNames3</c>.
+    /// Sends the Windows ClientRevision (2), not impacket's 1 (see docs/WIRE_DIFF.md).
+    /// </summary>
+    public static IReadOnlyList<LsaResolvedName> LookupNames3(DcerpcPipe pipe, byte[] policyHandle, IReadOnlyList<string> names)
+    {
+        byte[] stub = pipe.Call(OpnumLsarLookupNames3, BuildNamesRequest(policyHandle, names, extended: true));
+        return ParseLookupNames3(stub, names);
+    }
+
     private static byte[] BuildNamesRequest(byte[] policyHandle, IReadOnlyList<string> names, bool extended)
     {
         var ndr = new NdrWriter();
@@ -303,6 +317,86 @@ public static class Lsat
                 Array.Copy(d.Subs, subs, d.Subs.Length);
                 subs[^1] = rids[i];
                 sid = Lsarpc.FormatSid(d.Revision, d.Authority, subs);
+            }
+
+            results.Add(new LsaResolvedName(inputName, sid, uses[i]));
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Parses an LsarLookupNames3 response. Identical referenced-domains block to LookupNames/2,
+    /// but the translated SIDs are LSAPR_TRANSLATED_SID_EX2 records — {Use (enum16), Sid (full
+    /// PRPC_SID pointer), DomainIndex, Flags} — so each entry carries a complete SID that is read
+    /// directly (no domain-index + RID composition). Exposed for tests.
+    /// </summary>
+    public static IReadOnlyList<LsaResolvedName> ParseLookupNames3(byte[] stub, IReadOnlyList<string> names)
+    {
+        var reader = new NdrReader(stub);
+
+        // --- ReferencedDomains (same layout as LookupNames); consumed to reach the SID array. ---
+        reader.ReadReferent();                    // ReferencedDomains pointer
+        uint domainEntries = reader.ReadUInt32();
+        uint domainsRef = reader.ReadReferent();
+        reader.ReadUInt32();                      // MaxEntries
+
+        var domainNameRefs = new uint[domainEntries];
+        var domainSidRefs = new uint[domainEntries];
+        if (domainsRef != 0)
+        {
+            reader.ReadUInt32();                  // array MaxCount
+            for (int i = 0; i < domainEntries; i++)
+            {
+                reader.ReadUInt16();              // Name.Length
+                reader.ReadUInt16();              // Name.MaximumLength
+                domainNameRefs[i] = reader.ReadReferent();
+                domainSidRefs[i] = reader.ReadReferent();
+            }
+        }
+
+        for (int i = 0; i < domainEntries; i++)
+        {
+            if (domainNameRefs[i] != 0)
+            {
+                ReadConformantVaryingString(reader); // domain name
+            }
+
+            if (domainSidRefs[i] != 0)
+            {
+                ReadSidComponents(reader);        // domain SID (not needed: EX2 gives full SID)
+            }
+        }
+
+        // --- TranslatedSids: LSAPR_TRANSLATED_SIDS_EX2 ---
+        uint sidEntries = reader.ReadUInt32();
+        uint sidsRef = reader.ReadReferent();
+
+        var uses = new SidNameUse[sidEntries];
+        var sidRefs = new uint[sidEntries];
+        if (sidsRef != 0)
+        {
+            reader.ReadUInt32();                  // array MaxCount
+            for (int i = 0; i < sidEntries; i++)
+            {
+                uses[i] = (SidNameUse)reader.ReadUInt16();
+                reader.Align(4);                  // enum16 + pad
+                sidRefs[i] = reader.ReadReferent(); // Sid (full PRPC_SID pointer)
+                reader.ReadUInt32();              // DomainIndex
+                reader.ReadUInt32();              // Flags
+            }
+        }
+
+        // Deferred full SIDs, in entry order for the non-null pointers.
+        var results = new List<LsaResolvedName>();
+        for (int i = 0; i < sidEntries; i++)
+        {
+            string inputName = i < names.Count ? names[i] : string.Empty;
+            string sid = string.Empty;
+            if (sidRefs[i] != 0)
+            {
+                var (rev, auth, subs) = ReadSidComponents(reader);
+                sid = Lsarpc.FormatSid(rev, auth, subs);
             }
 
             results.Add(new LsaResolvedName(inputName, sid, uses[i]));

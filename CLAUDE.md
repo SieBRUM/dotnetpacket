@@ -107,7 +107,7 @@ src/
     Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrSessionEnum (session recon) + NetrServerGetInfo (levels 100 + 101 + 102) + NetrRemoteTOD (server clock / Kerberos skew)
     Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon) + NetrWkstaUserEnum (logged-on users; netview/enum4linux)
     Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + audit policy (PolicyAuditEventsInformation) + LSA server role (PolicyLsaServerRoleInformation) + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights + accounts-with-right (reverse) + GetUserName (LSA whoami)
-    Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2 (name->SID)
+    Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2/LsarLookupNames3 (name->SID)
     Samr.cs                        #   samr connect/enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd) + GetUserDomainPasswordInformation (per-user password policy)
     Svcctl.cs                      #   svcctl SCM: service enumeration + per-service config + config2 description (QueryServiceConfig2W) + live status (services.py) + control (psexec, lab-only)
     SmbExecCommand.cs              #   smbexec: service binPath builder — same behaviour as impacket, deliberately divergent string tokens (see WIRE_DIFF)
@@ -293,6 +293,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-enumgroups <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-passpol <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-lookupnames <target> [names]
 dotnet run --project src/DotNetPacket.Examples -- rpc-lookupnames2 <target> [names]   # LsarLookupNames2 (modern Windows)
+dotnet run --project src/DotNetPacket.Examples -- rpc-lookupnames3 <target> [names]   # LsarLookupNames3 (current Windows; EX2 full-SID records)
 dotnet run --project src/DotNetPacket.Examples -- rpc-reg <target> [subkey]
 dotnet run --project src/DotNetPacket.Examples -- rpc-regquery <target> <subkey> <value>
 dotnet run --project src/DotNetPacket.Examples -- rpc-regenum <target> [subkey]

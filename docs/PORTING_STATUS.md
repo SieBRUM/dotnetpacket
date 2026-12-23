@@ -2206,3 +2206,10 @@ captures here (what differs, why, and whether it is detection-relevant).
   The LDAP view of the domain policy (complements the SAMR rpc-passpol). A composition over the tested
   Search path. Live-validated against the lab (MAQ 10, functional level 4). Faithful read-only recon;
   no divergence. New command get-addomain. 433 tests pass.
+- **2026-12-23 — lsat LsarLookupNames3 (opnum 68).** The name->SID call current Windows clients use.
+  Same request shape as LookupNames2 (LookupOptions + ClientRevision 2), but the response carries
+  LSAPR_TRANSLATED_SID_EX2 records — each entry holds a complete PRPC_SID rather than a domain index
+  + RID, so the full SID is read directly. Byte-validated offline against a captured Samba reply
+  (Administrator -> S-1-5-21-...-500) and live-validated via rpc-lookupnames3 (Administrator/Guest/
+  Domain Admins/krbtgt). Faithful read-only recon; ClientRevision 2 matches the existing Names2/Sids2
+  divergence vs impacket (see WIRE_DIFF). New command rpc-lookupnames3. 434 tests pass.
