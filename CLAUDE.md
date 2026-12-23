@@ -104,7 +104,7 @@ src/
     DcerpcSecTrailer.cs            #   8-byte auth verifier header (sec_trailer)
     DcerpcRequest.cs               #   REQUEST / RESPONSE / FAULT PDUs (+ sign/seal path)
     Ndr/NdrWriter.cs / NdrReader.cs #  NDR marshalling (alignment, referents, handles, strings)
-    Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrSessionEnum (session recon) + NetrServerGetInfo (levels 101 + 102) + NetrRemoteTOD (server clock / Kerberos skew)
+    Srvsvc.cs                      #   srvsvc NetrShareEnum + NetrSessionEnum (session recon) + NetrServerGetInfo (levels 100 + 101 + 102) + NetrRemoteTOD (server clock / Kerberos skew)
     Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon) + NetrWkstaUserEnum (logged-on users; netview/enum4linux)
     Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + audit policy (PolicyAuditEventsInformation) + LSA server role (PolicyLsaServerRoleInformation) + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights + accounts-with-right (reverse) + GetUserName (LSA whoami)
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2 (name->SID)

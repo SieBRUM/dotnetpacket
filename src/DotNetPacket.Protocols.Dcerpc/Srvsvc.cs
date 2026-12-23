@@ -27,6 +27,9 @@ public sealed record ShareInfo1(string Name, uint RawType, string Remark)
 public sealed record SessionInfo1(
     string ClientName, string UserName, uint NumOpens, uint SecondsActive, uint SecondsIdle, uint UserFlags);
 
+/// <summary>A SERVER_INFO_100 record (MS-SRVS 2.2.4.40): the platform id and server name only.</summary>
+public sealed record ServerInfo100(uint PlatformId, string Name);
+
 /// <summary>A SERVER_INFO_101 record (MS-SRVS 2.2.4.41): platform, name, OS version, server type.</summary>
 public sealed record ServerInfo101(
     uint PlatformId,
@@ -122,6 +125,31 @@ public static class Srvsvc
         uint status = reader.ReadUInt32();   // return (NTSTATUS)
 
         return (new RemoteTimeOfDay(elapsed, hours, mins, secs, tz, day, month, year, weekday), status);
+    }
+
+    /// <summary>NetrServerGetInfo level 100 (MS-SRVS 3.1.4.17): the platform id and server name only.</summary>
+    public static ServerInfo100 NetrServerGetInfo100(DcerpcPipe pipe)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteUniqueString(null); // ServerName [in,string,unique]
+        ndr.WriteUInt32(100);        // Level
+        return ParseServerInfo100(pipe.Call(OpnumNetrServerGetInfo, ndr.ToArray()));
+    }
+
+    /// <summary>Parses a NetrServerGetInfo level-100 response stub (exposed for tests and offline analysis).</summary>
+    public static ServerInfo100 ParseServerInfo100(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        reader.ReadUInt32();                 // union discriminant (Level == 100)
+        if (reader.ReadReferent() == 0)
+        {
+            return new ServerInfo100(0, string.Empty);
+        }
+
+        uint platformId = reader.ReadUInt32();
+        uint nameReferent = reader.ReadReferent();
+        string name = nameReferent != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+        return new ServerInfo100(platformId, name);
     }
 
     /// <summary>NetrServerGetInfo level 101 (MS-SRVS 3.1.4.17): server name, OS version, and type.</summary>

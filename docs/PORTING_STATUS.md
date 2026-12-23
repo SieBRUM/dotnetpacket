@@ -2176,3 +2176,8 @@ captures here (what differs, why, and whether it is detection-relevant).
   class 6: whether the LSA is a primary (3) or backup (2) server. Byte-validated offline against the
   real Samba reply (Primary) plus a synthetic backup case, and live-validated. Faithful read-only recon;
   no divergence. New command rpc-lsarole. 431 tests pass.
+- **2026-12-23 — srvsvc NetrServerGetInfo level 100 (platform + name).** Completes the
+  NetrServerGetInfo level set: SERVER_INFO_100 (PlatformId + ServerName). Byte-validated offline
+  against the real Samba reply (platform 500 = PLATFORM_ID_NT, name VM) and live-validated via
+  rpc-srvinfo (which now prints the level-100 line alongside 102). Faithful read-only recon; no
+  divergence. 432 tests pass.

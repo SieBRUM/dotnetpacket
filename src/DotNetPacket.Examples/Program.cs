@@ -4101,10 +4101,12 @@ switch (args[0])
         Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
         DcerpcPipe srvsvc = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Srvsvc.Pipe);
         srvsvc.Bind(DcerpcInterface.Srvsvc);
+        ServerInfo100 server100 = Srvsvc.NetrServerGetInfo100(srvsvc);
         ServerInfo102 server = Srvsvc.NetrServerGetInfo102(srvsvc);
         srvsvc.Close();
         client.TreeDisconnect(ipc.TreeId);
 
+        Console.WriteLine($"srvsvc NetrServerGetInfo(100) for {host}: platform {server100.PlatformId}, name {server100.Name}");
         Console.WriteLine($"srvsvc NetrServerGetInfo(102) for {host}:");
         Console.WriteLine($"  Name:         {server.Name}");
         Console.WriteLine($"  OS version:   {server.VersionMajor}.{server.VersionMinor} (platform {server.PlatformId})");
