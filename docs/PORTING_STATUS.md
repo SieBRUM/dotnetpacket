@@ -2059,3 +2059,20 @@ captures here (what differs, why, and whether it is detection-relevant).
   SaveKey emits the wire call and returns a clean 0xA1 ERROR_BAD_PATHNAME (Samba's registry backend
   does not honor SaveKey to an arbitrary path — the detection-relevant traffic is still emitted and
   cleanly parsed). 405 tests pass. Lab-only (write).
+- **2026-12-23 — TDS LOGIN7 + mssql-login (mssqlclient.py login leg).** Extends the TDS port past
+  PRELOGIN with the TDS7 LOGIN7 message (`TdsLogin7`): the 94-byte fixed header, the full
+  offset/length descriptor table over the UTF-16LE host/user/password/app/server/library/language/
+  database blobs and the optional SSPI block, and the MS-TDS password obfuscation (nibble-swap XOR
+  0xA5). Two known-answer tests assert byte-for-byte parity with impacket v0.13.1 `tds.TDS_LOGIN`
+  for both the SQL-auth (UserName + obfuscated Password) and integrated/SSPI (NTLM type-1 blob) shapes,
+  plus the obfuscation, a reply-token walk (`TdsReply`: LOGINACK success + ERROR/INFO, verified against
+  an impacket `TDS_INFO_ERROR`), and the divergent client defaults. New command `mssql-login` runs
+  PRELOGIN → LOGIN7 (SQL auth) → reply; the cleartext path is implemented and the LOGIN7 is emitted on
+  the wire regardless (verified end-to-end against a stub TDS listener: the 262-byte LOGIN7 carries
+  TDS 7.4, `OptionFlags3=0x08`, and a locally-administered non-01:02:03:04:05:06 ClientId). Two
+  principled realism divergences vs impacket (see WIRE_DIFF): `TDSVersion = 7.4` (not impacket's 7.1)
+  and a stable per-machine `ClientID` MAC (not the hardcoded `01:02:03:04:05:06`). **SQL-target-pending:**
+  the TLS-wrapped login impacket performs when a server answers ENCRYPT_REQ, and the integrated
+  NTLM/SSPI challenge-response leg — no SQL Server runs in the lab (Samba serves none), mirroring the
+  DCOM/WMI offline-only precedent; the LOGIN7 fingerprint itself is byte-exact and wire-verified.
+  410 tests pass.

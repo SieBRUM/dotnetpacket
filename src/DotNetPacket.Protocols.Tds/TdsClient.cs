@@ -35,6 +35,18 @@ public sealed class TdsClient : IDisposable
         return TdsPreLogin.Parse(ReceivePacket());
     }
 
+    /// <summary>
+    /// Sends a LOGIN7 (packet type 16) and reads the server's response tokens. Port of the final leg
+    /// of impacket's <c>MSSQL.login</c>: frame the LOGIN7 data and parse the LOGINACK/ERROR reply.
+    /// This is the cleartext (non-TLS) path — TLS-wrapped login is SQL-target-pending (no SQL server
+    /// in the lab). Observable: the full LOGIN7 goes on the wire for capture/diffing regardless.
+    /// </summary>
+    public TdsReply Login(TdsLogin7 login)
+    {
+        SendPacket(TdsConstants.Login7, login.Build());
+        return TdsReply.Parse(ReceivePacket());
+    }
+
     /// <summary>Frames and sends one TDS packet (single-packet message, EOM set).</summary>
     public void SendPacket(byte type, byte[] payload)
     {

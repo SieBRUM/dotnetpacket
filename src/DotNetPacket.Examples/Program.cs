@@ -3026,6 +3026,79 @@ switch (args[0])
         }
     }
 
+    case "mssql-login":
+    {
+        // mssqlclient.py login leg: PRELOGIN, then a TDS7 LOGIN7 (packet type 16) carrying local
+        // SQL authentication (UserName + obfuscated Password). This is the cleartext path — the
+        // TLS-wrapped login impacket performs when the server answers ENCRYPT_REQ is SQL-target-
+        // pending (no SQL server in the lab). The LOGIN7 is emitted on the wire for capture/diffing
+        // regardless of whether a server answers. Our LOGIN7 is deliberately divergent from
+        // impacket's static tells (TDS 7.4, a stable non-01:02:03:04:05:06 ClientId); see WIRE_DIFF.
+        Creds _c = Creds.ResolveOrExit(args, 1, $"usage: {args[0]} <[domain/]user[:password]@host> [database=master] [port=1433]");
+        string host = _c.Host;
+        string user = _c.User;
+        string password = _c.PasswordOrEmpty;
+        string domain = _c.DomainOrEmpty;
+        string database = args.Length > _c.NextIndex ? args[_c.NextIndex] : "master";
+        int port = args.Length > _c.NextIndex + 1 ? int.Parse(args[_c.NextIndex + 1]) : 1433;
+
+        if (domain.Length != 0)
+        {
+            Console.Error.WriteLine("note: a domain was supplied, but integrated Windows (NTLM/SSPI) login");
+            Console.Error.WriteLine("      runs over TLS and is SQL-target-pending; sending SQL auth for the username.");
+        }
+
+        TdsLogin7 login = TdsLogin7.ForClient(
+            Environment.MachineName,
+            ".Net SqlClient Data Provider",
+            host,
+            database);
+        login.ClientPid = (uint)Environment.ProcessId;
+        login.UserName = user;
+        login.Password = password;
+
+        try
+        {
+            using TdsClient tds = TdsClient.Connect(host, port);
+            Console.WriteLine($"Connected to {host}:{port} (TDS).");
+            TdsPreLoginResponse pre = tds.PreLogin((uint)Environment.ProcessId);
+            Console.WriteLine($"PRELOGIN response: ENCRYPTION = {TdsConstants.DescribeEncryption(pre.Encryption)}");
+            if (pre.Encryption == TdsConstants.EncryptRequired)
+            {
+                Console.WriteLine("  -> server requires TLS; sending the LOGIN7 anyway (cleartext path is SQL-target-pending).");
+            }
+
+            Console.WriteLine($"Sending LOGIN7: TDS 7.4, user '{user}', database '{database}' ({login.Build().Length} bytes).");
+            TdsReply reply = tds.Login(login);
+
+            if (reply.Success)
+            {
+                Console.WriteLine("LOGINACK: login succeeded.");
+            }
+            else if (reply.FirstError is { } err)
+            {
+                Console.WriteLine($"Login failed: {err}");
+            }
+            else
+            {
+                Console.WriteLine("No LOGINACK and no ERROR token parsed from the response.");
+            }
+
+            foreach (TdsMessageToken m in reply.Messages)
+            {
+                Console.WriteLine($"  [{(m.IsError ? "ERROR" : "INFO")}] {m.Number} (class {m.Class}): {m.Message}");
+            }
+
+            return reply.Success ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or TimeoutException or EndOfStreamException or IOException or AggregateException)
+        {
+            string msg = ex is AggregateException agg ? agg.InnerException?.Message ?? ex.Message : ex.Message;
+            Console.Error.WriteLine($"Could not complete a SQL login on {host}:{port} ({msg}).");
+            return 1;
+        }
+    }
+
     case "rpc-services":
     {
         // List the installed services via svcctl REnumServicesStatusW (the impacket

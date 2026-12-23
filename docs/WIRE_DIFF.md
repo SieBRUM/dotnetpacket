@@ -1358,6 +1358,8 @@ and *runtime fingerprint* either already diverges or was made to. Summary:
 | **DRSBind `DRS_EXTENSIONS_INT.Pid`** | `0` (impacket hardcodes) | real process id (no real process is PID 0) | diverged (2026-11-19) |
 | **`BaseRegEnumKey` `lpClassIn`** | **64 literal space chars** as the class *input* (impacket `hBaseRegEnumKey`) | **empty** class input (Length 0) with a sized buffer, like `lpNameIn` / a real `RegEnumKeyExW` | diverged (2026-11-19) |
 | **`BaseRegCreateKey` `dwOptions`** | **`0x00000001`** (REG_OPTION_VOLATILE — impacket `hBaseRegCreateKey` default; the key vanishes on reboot) | **`0`** (REG_OPTION_NON_VOLATILE — what a real `reg add` sends for a persistent key) | diverged + realistic (2026-12-18) |
+| **TDS LOGIN7 `ClientID`** | **`01:02:03:04:05:06`** (impacket `tds.TDS_LOGIN` hardcoded fake MAC — a blatant static tool tell) | **stable per-machine locally-administered unicast MAC** (derived from /etc/machine-id, like `ClientGuid`) | diverged + realistic (2026-12-23) |
+| **TDS LOGIN7 `TDSVersion`** | **`0x00000071`** (TDS 7.1 / SQL Server 2000 — impacket's non-TDS8 default) | **`0x04000074`** (TDS 7.4 / SQL Server 2012+, what a modern SqlClient/ODBC driver negotiates; sets `OptionFlags3` bit `0x08`) | diverged + realistic (2026-12-23) |
 | NDR referent ids / pad fill | random ids, `0xAB`/`0xBF` pad | MIDL-style `0x00020000+`, zero pad | diverged (anti-fingerprint pass) |
 | hashcat/john formats (`$krb5*$`, NetNTLMv2) | format is the *consumer contract* | identical (must match hashcat) | faithful by necessity |
 | GPP AES key, MS-DTYP SD/ACE/SID bytes, NDR stubs, Kerberos ASN.1 | protocol-mandated bytes | identical | faithful by necessity |

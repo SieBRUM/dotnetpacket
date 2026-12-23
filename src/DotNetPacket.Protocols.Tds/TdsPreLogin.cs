@@ -12,6 +12,19 @@ public static class TdsConstants
     /// <summary>Status flag: this is the last packet of the message (EOM).</summary>
     public const byte StatusEom = 0x01;
 
+    // LOGIN7 TDSVersion values (MS-TDS 2.2.6.4). impacket defaults to 7.1; modern Windows clients use 7.4.
+    public const uint Login7Version71 = 0x00000071; // TDS 7.1 (SQL Server 2000) — impacket default
+    public const uint Login7Version74 = 0x04000074; // TDS 7.4 (SQL Server 2012+) — modern client
+
+    // Server response token types (MS-TDS 2.2.7).
+    public const byte TokenError = 0xAA;
+    public const byte TokenInfo = 0xAB;
+    public const byte TokenLoginAck = 0xAD;
+    public const byte TokenEnvChange = 0xE3;
+    public const byte TokenDone = 0xFD;
+    public const byte TokenDoneProc = 0xFE;
+    public const byte TokenDoneInProc = 0xFF;
+
     // PRELOGIN ENCRYPTION option values (MS-TDS 2.2.6.5).
     public const byte EncryptOff = 0;      // encryption available but off
     public const byte EncryptOn = 1;       // encryption on
