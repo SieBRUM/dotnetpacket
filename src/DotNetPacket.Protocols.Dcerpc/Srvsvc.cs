@@ -31,6 +31,42 @@ public sealed record ShareInfo2(
 }
 
 /// <summary>
+/// A SHARE_INFO_502_I record (MS-SRVS 2.2.4.26): the level-2 fields plus the share's self-relative
+/// security descriptor — the share-level ACL that governs who may connect. Exposes a compact
+/// read-only summary (control flags, DACL presence, ACE count) without a full ACE walk.
+/// </summary>
+public sealed record ShareInfo502(
+    string Name, uint RawType, string Remark, uint Permissions, uint MaxUses, uint CurrentUses,
+    string Path, string Passwd, byte[] SecurityDescriptor)
+{
+    public ShareType Type => (ShareType)(RawType & 0x0FFFFFFF);
+
+    public bool IsSpecial => (RawType & 0x80000000) != 0;
+
+    /// <summary>SECURITY_DESCRIPTOR control flags (little-endian at offset 2), 0 if the SD is absent.</summary>
+    public ushort Control => SecurityDescriptor.Length >= 4
+        ? (ushort)(SecurityDescriptor[2] | (SecurityDescriptor[3] << 8)) : (ushort)0;
+
+    /// <summary>SE_DACL_PRESENT (0x0004) with a non-zero OffsetDacl.</summary>
+    public bool HasDacl => (Control & 0x0004) != 0 && OffsetDacl != 0;
+
+    private uint OffsetDacl => SecurityDescriptor.Length >= 20
+        ? BitConverter.ToUInt32(SecurityDescriptor, 16) : 0;
+
+    /// <summary>The DACL's AceCount (self-relative SD -> ACL header), or 0 when no DACL is present.</summary>
+    public int DaclAceCount
+    {
+        get
+        {
+            uint off = OffsetDacl;
+            // ACL header: AclRevision(1) Sbz1(1) AclSize(2) AceCount(2) Sbz2(2); AceCount at +4.
+            return HasDacl && off + 6 <= (uint)SecurityDescriptor.Length
+                ? BitConverter.ToUInt16(SecurityDescriptor, (int)off + 4) : 0;
+        }
+    }
+}
+
+/// <summary>
 /// A SESSION_INFO_1 record (MS-SRVS 2.2.4.12): an established SMB session to the server — the client
 /// host, the user, how many files it has open, how long it has been up / idle (seconds), and the
 /// user flags. This is the "who is connected to this server" view that <c>net session</c> / netview
@@ -385,6 +421,91 @@ public static class Srvsvc
             string path = pathRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
             string passwd = passwdRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
             shares.Add(new ShareInfo2(name, types[i], remark, perms[i], maxUses[i], curUses[i], path, passwd));
+        }
+
+        return shares;
+    }
+
+    /// <summary>
+    /// NetrShareEnum level 502 (MS-SRVS 3.1.4.8): the level-2 fields plus each share's self-relative
+    /// security descriptor (the share-level ACL). Port of impacket's <c>hNetrShareEnum</c> at level 502.
+    /// </summary>
+    public static IReadOnlyList<ShareInfo502> NetrShareEnum502(DcerpcPipe pipe)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteReferent(present: false);                 // ServerName (NULL => local)
+        ndr.WriteUInt32(502);                              // InfoStruct.Level
+        ndr.WriteUInt32(502);                              // SHARE_ENUM_UNION switch
+        ndr.WriteReferent(present: true);                  // Level502 container pointer
+        ndr.WriteUInt32(0);                                // container.EntriesRead
+        ndr.WriteReferent(present: false);                 // container.Buffer (NULL)
+        ndr.WriteUInt32(0xFFFFFFFF);                       // PreferedMaximumLength
+        ndr.WriteReferent(present: false);                 // ResumeHandle (NULL)
+        return ParseShareEnum502(pipe.Call(OpnumNetrShareEnum, ndr.ToArray()));
+    }
+
+    /// <summary>Parses a NetrShareEnum level-502 response stub (exposed for tests and offline analysis).</summary>
+    public static IReadOnlyList<ShareInfo502> ParseShareEnum502(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+
+        reader.ReadUInt32();                 // InfoStruct.Level
+        reader.ReadUInt32();                 // SHARE_ENUM_UNION switch
+        reader.ReadReferent();               // Level502 container pointer
+        uint entriesRead = reader.ReadUInt32();
+        uint bufferReferent = reader.ReadReferent();
+
+        var shares = new List<ShareInfo502>();
+        if (bufferReferent == 0 || entriesRead == 0)
+        {
+            return shares;
+        }
+
+        reader.ReadUInt32(); // conformant array MaxCount
+
+        // First pass: fixed part of each SHARE_INFO_502_I (5 pointers + 5 DWORDs).
+        var nameRefs = new uint[entriesRead];
+        var types = new uint[entriesRead];
+        var remarkRefs = new uint[entriesRead];
+        var perms = new uint[entriesRead];
+        var maxUses = new uint[entriesRead];
+        var curUses = new uint[entriesRead];
+        var pathRefs = new uint[entriesRead];
+        var passwdRefs = new uint[entriesRead];
+        var sdLengths = new uint[entriesRead];
+        var sdRefs = new uint[entriesRead];
+        for (int i = 0; i < entriesRead; i++)
+        {
+            nameRefs[i] = reader.ReadReferent();
+            types[i] = reader.ReadUInt32();
+            remarkRefs[i] = reader.ReadReferent();
+            perms[i] = reader.ReadUInt32();
+            maxUses[i] = reader.ReadUInt32();
+            curUses[i] = reader.ReadUInt32();
+            pathRefs[i] = reader.ReadReferent();
+            passwdRefs[i] = reader.ReadReferent();
+            sdLengths[i] = reader.ReadUInt32();  // shi502_reserved (SD byte length)
+            sdRefs[i] = reader.ReadReferent();   // shi502_security_descriptor pointer
+        }
+
+        // Second pass: deferred fields per element (name, remark, path, passwd, then the SD blob).
+        for (int i = 0; i < entriesRead; i++)
+        {
+            string name = nameRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            string remark = remarkRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            string path = pathRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            string passwd = passwdRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+
+            byte[] sd = Array.Empty<byte>();
+            if (sdRefs[i] != 0)
+            {
+                uint maxCount = reader.ReadUInt32();     // conformant byte array MaxCount (== reserved)
+                sd = reader.ReadBytes((int)maxCount);
+                reader.Align(4);
+            }
+
+            shares.Add(new ShareInfo502(
+                name, types[i], remark, perms[i], maxUses[i], curUses[i], path, passwd, sd));
         }
 
         return shares;

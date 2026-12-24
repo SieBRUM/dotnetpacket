@@ -2219,3 +2219,11 @@ captures here (what differs, why, and whether it is detection-relevant).
   element in field order (name, remark, path, passwd). Byte-validated offline against a 936-byte Samba
   reply and live-validated via rpc-shares2 (print$ -> C:\\var\\lib\\samba\\printers, IPC$ current-uses 1).
   Faithful read-only recon; no divergence. New command rpc-shares2. 435 tests pass.
+- **2026-12-24 — srvsvc NetrShareEnum level 502 (share security descriptors).** The level-2 fields
+  plus each share SHARE_INFO_502_I: the self-relative security descriptor (share-level ACL). Fixed
+  part is 5 pointers + 5 DWORDs per element (adds reserved=SD length + SD pointer); deferred order per
+  element is name, remark, path, passwd, then the SD conformant byte array. A compact read-only SD
+  summary (control flags, DACL presence, ACE count) is exposed without a full ACE walk. Byte-validated
+  offline against a 1236-byte Samba reply and live-validated via rpc-shares502 (each share: 48B SD,
+  control 0x8004, DACL 1 ACE). Faithful read-only recon; no divergence. New command rpc-shares502.
+  436 tests pass.

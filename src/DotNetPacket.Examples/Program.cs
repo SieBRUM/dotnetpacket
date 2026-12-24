@@ -466,6 +466,46 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-shares502":
+    {
+        // Remote share enumeration via srvsvc NetrShareEnum level 502 — adds each share's
+        // self-relative security descriptor (the share-level ACL that governs who may connect).
+        Creds _c = Creds.ResolveOrExit(args, 1, $"usage: {args[0]} <[domain/]user[:password]@host> [port]");
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Srvsvc.Pipe);
+        pipe.Bind(DcerpcInterface.Srvsvc);
+        IReadOnlyList<ShareInfo502> shares = Srvsvc.NetrShareEnum502(pipe);
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+
+        Console.WriteLine($"Shares on {host} (via srvsvc NetrShareEnum level 502, {shares.Count}):");
+        Console.WriteLine($"  {"NAME",-16} {"TYPE",-10} {"PATH",-32} SECURITY DESCRIPTOR");
+        foreach (ShareInfo502 share in shares)
+        {
+            string type = share.Type + (share.IsSpecial ? "*" : string.Empty);
+            string sd = share.SecurityDescriptor.Length == 0
+                ? "(none)"
+                : $"{share.SecurityDescriptor.Length}B, control 0x{share.Control:x4}, " +
+                  (share.HasDacl ? $"DACL {share.DaclAceCount} ACE(s)" : "no DACL");
+            Console.WriteLine($"  {share.Name,-16} {type,-10} {share.Path,-32} {sd}");
+        }
+
+        return 0;
+    }
+
     case "rpc-sessions":
     case "netview":
     {
