@@ -222,6 +222,13 @@ public sealed class Smb2Client : IDisposable
     /// </summary>
     public static string? DcHostOverride { get; set; }
 
+    /// <summary>
+    /// The negotiated SMB session key from the last successful login (NTLM exported session key, or
+    /// the Kerberos acceptor subkey under mutual auth). Needed by callers that encrypt a payload with
+    /// it — e.g. the MS-SAMR SamrSetInformationUser password buffer (admin reset). Null before login.
+    /// </summary>
+    public byte[]? SessionKey { get; private set; }
+
     public void Connect(string host, int port = 445)
     {
         _host = host;
@@ -326,6 +333,11 @@ public sealed class Smb2Client : IDisposable
         // The signing key derives from the preauth hash through the final request
         // (not the success response), per MS-SMB2 3.2.5.3.
         _preauthHash = Smb2Crypto.PreauthUpdate(_preauthHash, request2);
+        // The application key (what higher layers, e.g. MS-SAMR password buffers, key their own crypto
+        // with) is the raw session key on SMB 2.x but an SP800-108-derived key on SMB 3.x.
+        SessionKey = _dialect == Smb2Dialect.Smb311
+            ? Smb2Crypto.Smb311ApplicationKey(auth.SessionKey, _preauthHash)
+            : auth.SessionKey;
         if (_dialect == Smb2Dialect.Smb311)
         {
             _signingKey = Smb2Crypto.Smb311SigningKey(auth.SessionKey, _preauthHash);
@@ -390,6 +402,9 @@ public sealed class Smb2Client : IDisposable
 
         // Single round: the signing key derives from the preauth hash through this request.
         _preauthHash = Smb2Crypto.PreauthUpdate(_preauthHash, request1);
+        SessionKey = _dialect == Smb2Dialect.Smb311
+            ? Smb2Crypto.Smb311ApplicationKey(smbSessionKey, _preauthHash)
+            : smbSessionKey;
         if (_dialect == Smb2Dialect.Smb311 && header.Status == NtStatus.Success)
         {
             _signingKey = Smb2Crypto.Smb311SigningKey(smbSessionKey, _preauthHash);

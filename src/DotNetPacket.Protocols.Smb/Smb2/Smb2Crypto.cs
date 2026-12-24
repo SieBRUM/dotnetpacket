@@ -25,6 +25,15 @@ public static class Smb2Crypto
         KdfCounterMode(Fit16(sessionKey), Encoding.ASCII.GetBytes("SMBSigningKey\0"), preauthHash, 128);
 
     /// <summary>
+    /// SMB 3.1.1 application key = KDF(SessionKey, "SMBAppKey\0", preauthHash) (MS-SMB2 3.1.4.2).
+    /// This is the key higher layers use for their own crypto — it is what impacket's SMB3
+    /// getSessionKey() returns (self._Session['ApplicationKey']) and what MS-SAMR's encrypted
+    /// password buffers (SamrSetInformationUser password reset) are keyed with over an SMB3 session.
+    /// </summary>
+    public static byte[] Smb311ApplicationKey(byte[] sessionKey, byte[] preauthHash) =>
+        KdfCounterMode(Fit16(sessionKey), Encoding.ASCII.GetBytes("SMBAppKey\0"), preauthHash, 128);
+
+    /// <summary>
     /// SMB 3.1.1 client→server encryption key = KDF(SessionKey, "SMBC2SCipherKey\0", preauthHash)
     /// (MS-SMB2 3.1.4.2). <paramref name="keyBits"/> is 128 or 256 to match the negotiated cipher. The
     /// KDK is the first 16 bytes of the session key, as for the signing key.

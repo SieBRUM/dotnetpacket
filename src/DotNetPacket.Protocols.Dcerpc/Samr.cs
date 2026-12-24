@@ -222,6 +222,7 @@ public static class Samr
     private const ushort OpnumDeleteUser = 35;
     private const ushort OpnumCreateUser2InDomain = 50;
     private const ushort OpnumUnicodeChangePasswordUser2 = 55;
+    private const ushort OpnumSetInformationUser2 = 58;
     private const ushort OpnumGetUserDomainPasswordInformation = 44;
 
     /// <summary>ACCOUNT type for a machine/computer account (ACB_WSTRUST).</summary>
@@ -632,6 +633,73 @@ public static class Samr
         ndr.WriteReferent(false);                 // NewPasswordEncryptedWithOldLm = NULL
         ndr.WriteReferent(false);                 // OldLmOwfPasswordEncryptedWithNewNt = NULL
         return ndr.ToArray();
+    }
+
+    /// <summary>
+    /// The fixed prefix of the SamrSetInformationUser2(UserInternal4InformationNew) request body that
+    /// precedes the encrypted password buffer: the USER_INFORMATION_CLASS (0x19) + the union tag (0x19)
+    /// + a SAMPR_USER_ALL_INFORMATION whose fields are all NULL/zero except WhichFields and the
+    /// PasswordExpired flag. These are the exact bytes impacket's hSamrSetPasswordInternal4New marshals
+    /// (every RPC_UNICODE_STRING header, LARGE_INTEGER and pointer is zero), captured against the lab DC
+    /// so the admin-reset request is byte-identical to impacket's. 200 bytes.
+    /// </summary>
+    private static readonly byte[] Internal4NewAllInfoTemplate = Convert.FromHexString(
+        "1900190000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000090000000000000000000000000000000000000100");
+
+    /// <summary>
+    /// Builds the 532-byte SAMPR_ENCRYPTED_USER_PASSWORD_NEW: the 516-byte SAMPR_USER_PASSWORD
+    /// (UTF-16LE password right-justified in a 512-byte zero-filled block, then a 4-byte LE length)
+    /// RC4-encrypted under key = MD5(salt || sessionKey), with the 16-byte salt appended. Exposed with
+    /// an explicit salt for deterministic tests. Port of impacket samr.hSamrSetPasswordInternal4New.
+    /// </summary>
+    public static byte[] BuildInternal4NewPasswordBuffer(string newPassword, byte[] sessionKey, byte[] salt)
+    {
+        if (salt.Length != 16) throw new ArgumentException("salt must be 16 bytes", nameof(salt));
+        byte[] pwd = System.Text.Encoding.Unicode.GetBytes(newPassword);
+        if (pwd.Length > 512) throw new ArgumentException("password too long", nameof(newPassword));
+        var pwdbuff = new byte[516];
+        Array.Copy(pwd, 0, pwdbuff, 512 - pwd.Length, pwd.Length); // right-justify (left zero-pad)
+        BitConverter.GetBytes((uint)pwd.Length).CopyTo(pwdbuff, 512);
+        byte[] key = System.Security.Cryptography.MD5.HashData(Concat(salt, sessionKey));
+        byte[] enc = Ntlm.NtlmCrypto.Rc4(key, pwdbuff); // 516 bytes
+        return Concat(enc, salt);                       // 532 bytes
+    }
+
+    private static byte[] Concat(byte[] a, byte[] b)
+    {
+        var r = new byte[a.Length + b.Length];
+        Array.Copy(a, 0, r, 0, a.Length);
+        Array.Copy(b, 0, r, a.Length, b.Length);
+        return r;
+    }
+
+    /// <summary>
+    /// Encodes the SamrSetInformationUser2(UserInternal4InformationNew) request (exposed for tests).
+    /// Deterministic for a fixed salt. = UserHandle + the all-NULL SAMPR_USER_ALL_INFORMATION template
+    /// + the 532-byte encrypted password buffer.
+    /// </summary>
+    public static byte[] EncodeSetPasswordInternal4New(byte[] userHandle, string newPassword, byte[] sessionKey, byte[] salt)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(userHandle);
+        ndr.WriteBytes(Internal4NewAllInfoTemplate);
+        ndr.WriteBytes(BuildInternal4NewPasswordBuffer(newPassword, sessionKey, salt));
+        return ndr.ToArray();
+    }
+
+    /// <summary>
+    /// SamrSetInformationUser2 (opnum 58) with UserInternal4InformationNew: an administrative password
+    /// RESET — set an arbitrary new password on <paramref name="userHandle"/> without knowing the old
+    /// one (requires USER_FORCE_PASSWORD_CHANGE access). The new password is encrypted under the SMB
+    /// session key. Port of impacket's <c>hSamrSetPasswordInternal4New</c> (the net/smbpasswd admin-set
+    /// path). Returns the NT status (0 = success). A random 16-byte salt is generated per call.
+    /// </summary>
+    public static uint SetPasswordInternal4New(DcerpcPipe pipe, byte[] userHandle, string newPassword, byte[] sessionKey)
+    {
+        byte[] salt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+        byte[] stub = pipe.Call(OpnumSetInformationUser2, EncodeSetPasswordInternal4New(userHandle, newPassword, sessionKey, salt));
+        var reader = new NdrReader(stub);
+        return reader.ReadUInt32();
     }
 
     /// <summary>Encodes the SamrCreateUser2InDomain request stub (exposed for tests / offline analysis).</summary>

@@ -5364,13 +5364,82 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-setpassword":
+    {
+        // net rpc password / smbpasswd (SAMR admin RESET): set an arbitrary new password on a target
+        // account WITHOUT knowing the old one, via SamrSetInformationUser2(UserInternal4InformationNew)
+        // (opnum 58). Port of impacket's hSamrSetPasswordInternal4New. The new password is encrypted
+        // under the SMB session key (key = MD5(salt || sessionKey)); needs USER_FORCE_PASSWORD_CHANGE.
+        // Lab/write op. Requires privileged creds (Administrator / account operator).
+        const string spUsage = "usage: rpc-setpassword <[domain/]user[:password]@host> <target-user> <new-password> [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, spUsage);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        if (ci + 1 >= args.Length) { Console.Error.WriteLine(spUsage); return 2; }
+        string targetUser = args[ci++];
+        string newPassword = args[ci++];
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+        if (client.SessionKey is null)
+        {
+            Console.Error.WriteLine("No SMB session key available (needed to encrypt the password buffer).");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Samr.Pipe);
+        pipe.Bind(DcerpcInterface.Samr);
+
+        SamrHandleResult server = Samr.Connect(pipe);
+        SamrEnumResult domains = Samr.EnumerateDomains(pipe, server.Handle);
+        string accountDomain = domains.Entries.Count > 0 ? domains.Entries[0].Name : string.Empty;
+        (SamrSid? sid, _) = Samr.LookupDomain(pipe, server.Handle, accountDomain);
+        if (sid is null)
+        {
+            Console.Error.WriteLine($"Could not resolve account domain '{accountDomain}'.");
+            return 1;
+        }
+        SamrHandleResult dom = Samr.OpenDomain(pipe, server.Handle, sid);
+
+        SamrNameMapping resolved2 = Samr.LookupNames(pipe, dom.Handle, new[] { targetUser })[0];
+        uint rid = resolved2.Rid;
+        if (rid == 0)
+        {
+            Console.Error.WriteLine($"[-] User '{targetUser}' not found in {accountDomain}.");
+            Samr.CloseHandle(pipe, dom.Handle);
+            return 1;
+        }
+        SamrHandleResult uh = Samr.OpenUser(pipe, dom.Handle, rid);
+
+        Console.WriteLine($"rpc-setpassword (SAMR admin reset) on {host}: {accountDomain}\\{targetUser} (RID {rid})");
+        uint rc = Samr.SetPasswordInternal4New(pipe, uh.Handle, newPassword, client.SessionKey);
+        Samr.CloseHandle(pipe, uh.Handle);
+        Samr.CloseHandle(pipe, dom.Handle);
+        if (rc == 0)
+        {
+            Console.WriteLine($"[+] Password reset for {targetUser} (SamrSetInformationUser2 / UserInternal4InformationNew).");
+            return 0;
+        }
+        Console.Error.WriteLine($"[-] SetPassword failed: {NtStatus.Describe(rc)}");
+        return 1;
+    }
+
     case "rpc-addcomputer":
     {
         // addcomputer.py (SAMR method): create a machine account via SamrCreateUser2InDomain -
         // the account-creation event a SOC detects (noPac / RBCD primitive). Lab-first and
         // self-cleaning: it creates the (disabled) account, reports the RID, then DELETES it so
-        // the DC is left unchanged. The password-set (SamrSetPasswordInternal4New) and enable
-        // (SamrSetInformationUser2 UserControl) are deferred (see PORTING_STATUS).
+        // the DC is left unchanged. The password-set (SamrSetInformationUser2 UserInternal4InformationNew)
+        // is available as its own command (rpc-setpassword); the enable (UserControl) stays deferred.
         const string acUsage = "usage: rpc-addcomputer <[domain/]user[:password]@host> <computer-name> [port]";
         Creds _c = Creds.ResolveOrExit(args, 1, acUsage);
         string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;

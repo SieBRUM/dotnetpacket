@@ -94,7 +94,7 @@ src/
     Smb2/Smb2CreateConstants.cs    #   access mask, disposition, options, file attributes
     Smb2/Smb2Crypto.cs             #   preauth integrity, SP800-108 KDF, AES-CMAC + AES-GMAC signing (server-selected), cipher-key derivation
     Smb2/Smb2Transform.cs          #   SMB3 TRANSFORM_HEADER: AES-128/256-CCM/GCM message encryption (encrypt=required shares)
-    Smb2/Smb2Client.cs             #   full session: NEGOTIATE..SESSION_SETUP..TREE_CONNECT..READ/WRITE/IOCTL (+ credit model: multi-credit charge + ramping window) (+ relay-client token methods) (+ smbclient write path: WriteFile/MakeDirectory/RemoveDirectory/Rename/DeleteFile)
+    Smb2/Smb2Client.cs             #   full session: NEGOTIATE..SESSION_SETUP..TREE_CONNECT..READ/WRITE/IOCTL (+ credit model: multi-credit charge + ramping window) (+ relay-client token methods) (+ smbclient write path: WriteFile/MakeDirectory/RemoveDirectory/Rename/DeleteFile) (+ SessionKey: the SMB3 ApplicationKey higher layers encrypt with, e.g. SAMR password buffers)
     Smb2/Smb2RelayServer.cs        #   ntlmrelayx SMB->SMB relay server + IRelayTarget (lab, owner-authorised)
   DotNetPacket.Protocols.Dcerpc/      # DCERPC (MS-RPCE) over SMB named pipes
     DcerpcConstants.cs             #   PDU types, flags, NDR syntax, well-known interfaces
@@ -108,7 +108,7 @@ src/
     Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon) + NetrWkstaUserEnum (logged-on users; netview/enum4linux)
     Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + audit policy (PolicyAuditEventsInformation) + LSA server role (PolicyLsaServerRoleInformation) + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights + accounts-with-right (reverse) + GetUserName (LSA whoami)
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2/LsarLookupNames3 (name->SID)
-    Samr.cs                        #   samr connect (SamrConnect5 like Windows, legacy fallback) + enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd) + GetUserDomainPasswordInformation (per-user password policy)
+    Samr.cs                        #   samr connect (SamrConnect5 like Windows, legacy fallback) + enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd) + GetUserDomainPasswordInformation (per-user password policy) + SetInformationUser2 UserInternal4InformationNew (admin password RESET; net rpc password/smbpasswd, SMB3-ApplicationKey-encrypted buffer)
     Svcctl.cs                      #   svcctl SCM: service enumeration + per-service config + config2 description (QueryServiceConfig2W) + live status (services.py) + control (psexec, lab-only)
     SmbExecCommand.cs              #   smbexec: service binPath builder — same behaviour as impacket, deliberately divergent string tokens (see WIRE_DIFF)
     Winreg.cs                      #   winreg remote registry (MS-RRP): OpenHKLM/GetVersion/OpenKey/QueryValue/EnumValue/EnumKey/QueryInfoKey (key metadata)/Close + write/save: CreateKey/SetValue/DeleteKey/DeleteValue/SaveKey (reg.py; SaveKey = secretsdump hive-grab)
@@ -307,6 +307,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-regdel <target> <subkey> [
 dotnet run --project src/DotNetPacket.Examples -- rpc-regsave <target> <subkey> <server-file-path> [port]   # reg save (MS-RRP BaseRegSaveKey): the secretsdump/regsecrets hive-grab mechanism (lab, write)
 dotnet run --project src/DotNetPacket.Examples -- rpc-dump <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-addcomputer <target> <computer-name> [port]   # addcomputer (SAMR): create+delete a machine account (lab)
+dotnet run --project src/DotNetPacket.Examples -- rpc-setpassword <target> <target-user> <new-password> [port]   # net rpc password/smbpasswd (SAMR admin RESET): SamrSetInformationUser2 UserInternal4InformationNew (lab, write)
 dotnet run --project src/DotNetPacket.Examples -- atexec <target> <command> [port]   # atexec: Task Scheduler command exec (MS-TSCH, Windows-only)
 dotnet run --project src/DotNetPacket.Examples -- rpc-changepw <target> <newpassword> [port]   # changepasswd (SAMR): change your own password
 dotnet run --project src/DotNetPacket.Examples -- smb-ntlminfo <lab-host> [port]   # DumpNTLMInfo: host/OS/DNS names from the NTLM handshake (no creds)

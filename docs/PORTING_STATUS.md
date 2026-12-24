@@ -2276,3 +2276,20 @@ captures here (what differs, why, and whether it is detection-relevant).
   faults identically against it — so the end-to-end -k LDAP bind cannot be live-validated on this lab
   (deferred to a Windows DC per the CLAUDE.md scope gate). Default (NTLM-sealed) bind regression-tested
   on dacledit read. 453 tests pass.
+
+- **2026-12-24 — SAMR admin password RESET (SamrSetInformationUser2 / UserInternal4InformationNew,
+  opnum 58) + rpc-setpassword.** The net rpc password / smbpasswd admin-set path (port of impacket
+  hSamrSetPasswordInternal4New): set an arbitrary password on a target account without the old one
+  (needs USER_FORCE_PASSWORD_CHANGE). Request = UserHandle + an all-NULL SAMPR_USER_ALL_INFORMATION
+  template (WhichFields + PasswordExpired, byte-identical to impacket) + a 532-byte
+  SAMPR_ENCRYPTED_USER_PASSWORD_NEW (UTF-16LE password right-justified in a 512-byte block + 4-byte
+  length, RC4-encrypted under key=MD5(salt||sessionKey), salt appended). Crypto is byte-for-byte
+  identical to impacket (SHA-256 known-answer test). **Found + fixed an SMB3 session-key bug in the
+  process:** the buffer must be keyed with the SMB3 *ApplicationKey* (SP800-108 KDF, label
+  "SMBAppKey", preauth-hash context) — what impacket getSessionKey() returns for dialect >= 3.0 —
+  NOT the raw NTLM session key. Added Smb2Crypto.Smb311ApplicationKey and exposed it as
+  Smb2Client.SessionKey. Live-validated on the lab DC: created+enabled a temp user, reset via our
+  tool (STATUS_SUCCESS), confirmed the DC accepts the NEW password (STATUS_PASSWORD_MUST_CHANGE, the
+  expired flag the impacket-faithful template sets) and rejects the OLD (STATUS_LOGON_FAILURE), then
+  deleted it. Faithful port (no wire divergence). 455 tests pass; rpc-addcomputer stale "deferred"
+  note for the password-set is now obsolete.
