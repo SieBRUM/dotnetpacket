@@ -2324,3 +2324,20 @@ captures here (what differs, why, and whether it is detection-relevant).
   hive binary-format reader and the end-to-end `secretsdump-local <SYSTEM> <SAM>` file command
   (needs real hive artifacts to validate parsing; the crypto they would feed is done here). 464
   tests pass.
+
+- **2026-12-24 — DPAPI user-masterkey decryption crypto (`DpapiCrypto` + `dpapi-masterkey`).** The
+  offline masterkey path of impacket's `dpapi.py`, ported from `impacket/dpapi.py`: (1) the DPAPI
+  pre-key derivations — `deriveKeysFromUser` (SHA1 / MD4 / Protected-Users PBKDF2-SHA256 variants,
+  each HMAC-SHA1 over the UTF-16LE SID) and `deriveKeysFromUserkey` (NT or SHA1 hash); (2) the
+  MasterKey decrypt — Microsoft's custom XOR-chaining key-stretch (`MsKdf`, **not** standard PBKDF2),
+  AES-256-/3DES-CBC decrypt of the key blob, and the HMAC integrity check that confirms the
+  right password/key — yielding the 64-byte master key. Exposed as an observable offline command
+  `dpapi-masterkey <masterkey-file> <sid> <password|-hash nthash-or-sha1-hex>` (tries each derived
+  pre-key, prints the one that passes the HMAC check + the recovered master key). Decrypt-only,
+  fully offline: operates on the raw masterkey file from `%APPDATA%\Microsoft\Protect\<SID>\`.
+  **Validation:** known-answer tests whose expected values came from impacket's own `dpapi`
+  primitives — the SHA1 pre-key for a sample SID+password, and a self-consistent AES-256/SHA-512
+  masterkey blob that stock impacket's `MasterKey.decrypt` round-trips to the same 64-byte key (plus
+  a wrong-key → null negative test); `dpapi-masterkey` recovers it end-to-end from a masterkey file.
+  **Next:** the `DPAPI_BLOB` decrypt (credentials/Vault payloads) that consumes this master key —
+  v0.86.0. 467 tests pass.

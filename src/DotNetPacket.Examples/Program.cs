@@ -3528,6 +3528,55 @@ switch (args[0])
         return 0;
     }
 
+    case "dpapi-masterkey":
+    {
+        // dpapi.py masterkey mode (offline): decrypt a user DPAPI masterkey file with the owner's
+        // SID + password (or NT/SHA1 hash), yielding the 64-byte master key other DPAPI blobs need.
+        // No network, no credentials sent anywhere. The masterkey file is the raw file from
+        // %APPDATA%\Microsoft\Protect\<SID>\<guid>.
+        if (args.Length < 4)
+        {
+            Console.Error.WriteLine("usage: dpapi-masterkey <masterkey-file> <sid> <password|-hash nthash-or-sha1-hex>");
+            return 2;
+        }
+
+        byte[] file = File.ReadAllBytes(args[1]);
+        string sid = args[2];
+        byte[] mkBlob = DpapiCrypto.ExtractMasterKeyBlob(file);
+
+        byte[][] candidateKeys;
+        if (args[3].Equals("-hash", StringComparison.OrdinalIgnoreCase) && args.Length > 4)
+        {
+            candidateKeys = DpapiCrypto.DeriveKeysFromUserkey(sid, Convert.FromHexString(args[4]));
+        }
+        else
+        {
+            (byte[] k1, byte[] k2, byte[] k3) = DpapiCrypto.DeriveKeysFromUser(sid, args[3]);
+            candidateKeys = new[] { k1, k2, k3 };
+        }
+
+        Console.WriteLine($"dpapi-masterkey (offline) {args[1]}  SID {sid}");
+        byte[]? masterKey = null;
+        foreach (byte[] k in candidateKeys)
+        {
+            masterKey = DpapiCrypto.DecryptMasterKey(mkBlob, k);
+            if (masterKey is not null)
+            {
+                Console.WriteLine($"  pre-key       : {Convert.ToHexString(k).ToLowerInvariant()}");
+                break;
+            }
+        }
+
+        if (masterKey is null)
+        {
+            Console.Error.WriteLine("  decrypt failed: none of the derived pre-keys passed the HMAC check (wrong SID/password?)");
+            return 1;
+        }
+
+        Console.WriteLine($"  master key    : {Convert.ToHexString(masterKey).ToLowerInvariant()}");
+        return 0;
+    }
+
     case "ticket-converter":
     {
         // ticketConverter.py: convert a .kirbi (KRB-CRED DER, mimikatz/Rubeus) to an MIT .ccache
