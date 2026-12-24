@@ -1512,3 +1512,15 @@ requires a Windows capture to add as the third column. Known remaining gaps wher
 DotNetPacket itself still differs from Windows are tracked in `PORTING_STATUS.md`
 (NTLM KEY_EXCH/sealing; the SMB2 CREATE lease (RqLs) context). SMB2 CREATE
 create-contexts (MxAc/QFid) and a stable ClientGuid were since closed.
+
+## samr: SamrConnect5 (opnum 64) vs impacket's SamrConnect / SamrConnect2
+
+A current Windows SAMR client opens the SAM server with **SamrConnect5** (opnum 64),
+passing `InVersion = 1` and a `SAMPR_REVISION_INFO_V1` with `Revision = 3`. impacket's
+`samrdump`/SAMR helpers use the older **SamrConnect** (opnum 0) or **SamrConnect2**
+(opnum 57). DotNetPacket now issues **SamrConnect5** as its default connect (falling back
+to opnum 0 only if the server faults), so the opening SAM call looks like Windows rather
+than impacket. `ServerName` is ignored by the server (MS-SAMR 3.1.5.1.2), so an empty
+string is sent; the fingerprint that matters is the opnum, `InVersion`, and the
+`SAMPR_REVISION_INFO` revision. Detections keyed on "opnum 0 / opnum 57 opens SAM" will
+not match this client; a Windows-like detection keyed on opnum 64 will.

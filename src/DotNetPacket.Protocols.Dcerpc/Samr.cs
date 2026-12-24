@@ -203,6 +203,7 @@ public sealed record SamrSid(byte Revision, byte[] IdentifierAuthority, uint[] S
 public static class Samr
 {
     private const ushort OpnumConnect = 0;
+    private const ushort OpnumConnect5 = 64;
     private const ushort OpnumCloseHandle = 1;
     private const ushort OpnumLookupDomain = 5;
     private const ushort OpnumLookupNamesInDomain = 17;
@@ -245,8 +246,53 @@ public static class Samr
     private const ushort DomainGeneralInformation = 2;
     private const ushort DomainLockoutInformation = 12;
 
-    /// <summary>SamrConnect (opnum 0): connect to the SAM server and get a server handle.</summary>
+    /// <summary>
+    /// Connect to the SAM server and get a server handle. Prefers SamrConnect5 (opnum 64) — the call
+    /// a current Windows client makes (InVersion 1, SAMPR_REVISION_INFO_V1 Revision 3) — and falls
+    /// back to the legacy SamrConnect (opnum 0) for servers that do not implement it. impacket's
+    /// samrdump uses SamrConnect/SamrConnect2; matching Windows' Connect5 is the realistic choice
+    /// (see docs/WIRE_DIFF.md).
+    /// </summary>
     public static SamrHandleResult Connect(DcerpcPipe pipe, uint desiredAccess = MaximumAllowed)
+    {
+        try
+        {
+            return Connect5(pipe, desiredAccess);
+        }
+        catch (DcerpcFaultException)
+        {
+            return ConnectLegacy(pipe, desiredAccess);
+        }
+    }
+
+    /// <summary>SamrConnect5 (opnum 64): the modern connect. ServerName is server-ignored (MS-SAMR 3.1.5.1.2).</summary>
+    public static SamrHandleResult Connect5(DcerpcPipe pipe, uint desiredAccess = MaximumAllowed)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteReferent(true);                 // ServerName (unique ptr)
+        ndr.WriteConformantVaryingString(string.Empty); // the string (just a NUL; server ignores it)
+        ndr.WriteUInt32(desiredAccess);          // DesiredAccess
+        ndr.WriteUInt32(1);                       // InVersion = 1
+        ndr.WriteUInt32(1);                       // InRevisionInfo union switch (V1)
+        ndr.WriteUInt32(3);                       // SAMPR_REVISION_INFO_V1.Revision = 3
+        ndr.WriteUInt32(0);                       // SAMPR_REVISION_INFO_V1.SupportedFeatures = 0
+        return ParseConnect5(pipe.Call(OpnumConnect5, ndr.ToArray()));
+    }
+
+    /// <summary>Parses a SamrConnect5 response: OutVersion + OutRevisionInfo + ServerHandle + status.</summary>
+    public static SamrHandleResult ParseConnect5(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+        reader.ReadUInt32();                      // OutVersion
+        reader.ReadUInt32();                      // OutRevisionInfo union switch
+        reader.ReadUInt32();                      // OutRevisionInfo.Revision
+        reader.ReadUInt32();                      // OutRevisionInfo.SupportedFeatures
+        byte[] handle = reader.ReadContextHandle();
+        return new SamrHandleResult(handle, reader.ReadUInt32());
+    }
+
+    /// <summary>SamrConnect (opnum 0): the legacy connect, used as a fallback when Connect5 faults.</summary>
+    public static SamrHandleResult ConnectLegacy(DcerpcPipe pipe, uint desiredAccess = MaximumAllowed)
     {
         var ndr = new NdrWriter();
         ndr.WriteReferent(true); // ServerName (unique ptr to one WCHAR)

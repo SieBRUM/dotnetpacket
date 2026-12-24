@@ -2227,3 +2227,11 @@ captures here (what differs, why, and whether it is detection-relevant).
   offline against a 1236-byte Samba reply and live-validated via rpc-shares502 (each share: 48B SD,
   control 0x8004, DACL 1 ACE). Faithful read-only recon; no divergence. New command rpc-shares502.
   436 tests pass.
+
+- **2026-12-24 — samr Connect now uses SamrConnect5 (opnum 64) like current Windows.** The shared
+  Samr.Connect path prefers SamrConnect5 — InVersion 1, SAMPR_REVISION_INFO_V1 Revision 3 — and falls
+  back to the legacy SamrConnect (opnum 0) via a DcerpcFaultException catch for servers without it.
+  ServerName is server-ignored (MS-SAMR 3.1.5.1.2) so an empty string is sent. Connect5 response
+  (OutVersion + OutRevisionInfo + handle + status) byte-validated against a captured Samba reply, and
+  the whole SAMR suite (rpc-enumusers/enumgroups/domaininfo/net/samrdump) re-validated live through the
+  new path. 437 tests pass. See WIRE_DIFF.
