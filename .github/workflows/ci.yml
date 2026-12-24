@@ -1,7 +1,7 @@
 name: CI
 
 # Build and test on every push and PR. Pure unit tests (no lab needed), run on
-# all three desktop OSes to prove the port builds and passes cross-platform.
+# Linux and Windows to prove the port builds and passes cross-platform.
 on:
   push:
     branches: ["**"]
@@ -15,29 +15,27 @@ on:
 permissions:
   contents: read
 
-# Supersede older in-flight runs on the same ref so rapid pushes don't pile up
-# (and don't burn scarce macOS runner minutes on stale commits).
+# Group runs per ref but do NOT cancel in-flight ones: in this repo almost every
+# pushed commit is cut as a release, so each commit must get its own complete CI
+# result rather than being cancelled by the next push.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build-test:
     name: build & test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # macOS GitHub runners are scarce and billed 10x; when capacity is throttled
-    # their jobs get cancelled, which would otherwise mark the whole run red even
-    # though the code is fine. ubuntu + windows are the required signal; the macOS
-    # leg still runs for extra coverage but cannot fail the run on infra flakiness.
-    continue-on-error: ${{ matrix.experimental || false }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        include:
-          - os: macos-latest
-            experimental: true
+        # ubuntu + windows are the required cross-platform signal. The macOS
+        # runner was dropped: its jobs are frequently cancelled by GitHub
+        # capacity throttling, which marks the whole run "cancelled" (a job
+        # cancellation is not shielded by continue-on-error), and a pure-managed
+        # .NET 8 library gains no meaningful coverage from a third desktop OS.
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
 
