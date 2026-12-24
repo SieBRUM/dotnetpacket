@@ -215,6 +215,13 @@ public sealed class Smb2Client : IDisposable
     /// </summary>
     public static string? TargetIpOverride { get; set; }
 
+    /// <summary>
+    /// The DC/target FQDN to use as the Kerberos SPN host (impacket's <c>-dc-host</c>), overriding the
+    /// host argument. Needed when connecting by IP (e.g. a loopback lab) because the KDC only knows the
+    /// service under its registered name (ldap/&lt;fqdn&gt;, cifs/&lt;fqdn&gt;), not ldap/&lt;ip&gt;.
+    /// </summary>
+    public static string? DcHostOverride { get; set; }
+
     public void Connect(string host, int port = 445)
     {
         _host = host;

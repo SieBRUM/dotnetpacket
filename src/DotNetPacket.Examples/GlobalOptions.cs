@@ -125,6 +125,9 @@ internal static class GlobalOptions
                 case "-target-ip" when i + 1 < args.Length:
                     Smb2Client.TargetIpOverride = args[++i];
                     break;
+                case "-dc-host" when i + 1 < args.Length:
+                    Smb2Client.DcHostOverride = args[++i];
+                    break;
                 default:
                     rest.Add(a);
                     break;

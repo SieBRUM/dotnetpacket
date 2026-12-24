@@ -32,8 +32,13 @@ internal static class LdapAuth
         if (Smb2Client.UseKerberos)
         {
             string user = bindName.Contains('@') ? bindName[..bindName.IndexOf('@')] : bindName;
+            // The Kerberos SPN uses the DC's registered name (ldap/<fqdn>), not the connect IP, so
+            // -dc-host overrides the host for the SPN when connecting by address. The KDC/TGT traffic
+            // still goes to a reachable address (connectHost / -dc-ip).
+            string spnHost = Smb2Client.DcHostOverride ?? host;
+            string kdcHost = Smb2Client.KerberosKdc ?? connectHost;
             // Over TLS the channel is already sealed, so don't stack a GSS seal on top of it.
-            bind = KerberosBind(ldap, host, domainFqdn, user, password, seal: !ldaps);
+            bind = KerberosBind(ldap, spnHost, kdcHost, domainFqdn, user, password, seal: !ldaps);
         }
         else if (ldaps || GlobalOptions.LdapSimpleBind)
         {
@@ -76,10 +81,10 @@ internal static class LdapAuth
     }
 
     private static LdapBindResponse KerberosBind(
-        LdapConnection ldap, string spnHost, string domainFqdn, string user, string password, bool seal = true)
+        LdapConnection ldap, string spnHost, string kdcHost, string domainFqdn, string user, string password, bool seal = true)
     {
         string realm = domainFqdn.ToUpperInvariant();
-        string kdc = Smb2Client.KerberosKdc ?? Smb2Client.TargetIpOverride ?? spnHost;
+        string kdc = kdcHost;
 
         // A service ticket for ldap/<host>, then a mutual-auth GSS AP-REQ wrapped in SPNEGO (MS KRB5).
         // Mutual auth makes the DC return an AP-REP carrying an acceptor subkey, which (per [MS-KILE]

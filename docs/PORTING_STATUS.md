@@ -2263,3 +2263,16 @@ captures here (what differs, why, and whether it is detection-relevant).
   AES layout (12-byte checksum last) was already in the formatter; now exercised and pinned by unit
   tests, and live-validated against the lab (HOST/vm.lab.local -> $krb5tgs$18, both req modes).
   Supersedes the earlier "AES etypes / ccache output not ported" note for Kerberoast. 453 tests pass.
+
+- **2026-12-24 — -dc-host (Kerberos SPN host override) for the LDAP commands.** dacledit/owneredit/
+  rbcd (and all LDAP recon) already route their bind through LdapAuth.ConnectAndBind, which honours
+  -k (Kerberos GSS-SPNEGO), -ldaps and -ldap-simple-bind — so Kerberos/LDAPS for those commands is
+  code-complete, not out of scope. Added `-dc-host <fqdn>` (impacket parity): when connecting by IP,
+  the Kerberos SPN must use the DC's registered name (ldap/<fqdn>), not ldap/<ip>; -dc-host sets the
+  SPN host while the KDC/connect traffic stays on the reachable address. Validated that the override
+  threads through (the KDC error SPN changed ldap/127.0.0.1 -> ldap/vm.lab.local).
+  **Lab limitation (no oracle for full -k LDAP here):** this minimal Samba AD DC registers only HOST/*
+  SPNs and its KDC issues no service ticket for ldap//cifs//HOST/ SPNs — stock impacket getKerberosTGS
+  faults identically against it — so the end-to-end -k LDAP bind cannot be live-validated on this lab
+  (deferred to a Windows DC per the CLAUDE.md scope gate). Default (NTLM-sealed) bind regression-tested
+  on dacledit read. 453 tests pass.
