@@ -2240,3 +2240,9 @@ captures here (what differs, why, and whether it is detection-relevant).
   organizationalUnit) over the default NtlmBind path, printing each OU DN, description, and whether it
   links a GPO. Directory-structure recon and the target-OU input for dacledit/badsuccessor. Live-
   validated against the lab DC (OU=Domain Controllers, has linked GPO). Read-only recon; no divergence.
+
+- **2026-12-24 — get-adprivusers (LDAP adminCount=1 enumeration).** LDAP search (adminCount=1) over
+  the default NtlmBind path, listing the AdminSDHolder/SDProp-protected principals (the domain-'s
+  privileged accounts and groups) with their object kind and DN. Standard privilege-recon query.
+  Live-validated against the lab DC (13 principals: Administrator, krbtgt, Domain/Schema/Enterprise
+  Admins, operator groups). Read-only recon; no divergence.

@@ -2079,6 +2079,53 @@ switch (args[0])
         return 0;
     }
 
+    case "get-adprivusers":
+    {
+        // LDAP-search a DC for adminCount=1 objects — the accounts and groups under AdminSDHolder /
+        // SDProp protection (the domain's privileged principals). Standard privilege-recon query.
+        // Read-only recon; no divergence.
+        const string gpUsage = "usage: get-adprivusers <domain-fqdn/user[:password]@host> [port]   (e.g. lab.local/Administrator:'LabAdm1n!Pass'@127.0.0.1)";
+        Creds _c = Creds.ResolveOrExit(args, 1, gpUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(gpUsage); return 2; }
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 389;
+
+        string baseDn = "dc=" + domainFqdn.Replace(".", ",dc=");
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        LdapFilter filter = LdapFilter.Equal("adminCount", "1");
+        string[] attrs = { "sAMAccountName", "distinguishedName", "objectClass", "adminCount" };
+        IReadOnlyList<SearchEntry> entries = ldap.Search(baseDn, filter, attrs, pageSize: 1000);
+
+        Console.WriteLine($"Querying {host} ({baseDn}) for adminCount=1 (AdminSDHolder-protected) principals");
+        Console.WriteLine();
+        foreach (SearchEntry e in entries)
+        {
+            // objectClass is multi-valued; the most-derived (user / group / computer) is the last.
+            string kind = "object";
+            SearchAttribute? oc = e.Attributes.FirstOrDefault(a => string.Equals(a.Type, "objectClass", StringComparison.OrdinalIgnoreCase));
+            if (oc is { Values.Count: > 0 })
+            {
+                string leaf = System.Text.Encoding.UTF8.GetString(oc.Values[^1]);
+                kind = leaf;
+            }
+            string sam = e.Get("sAMAccountName");
+            Console.WriteLine($"  [{kind,-8}] {(string.IsNullOrEmpty(sam) ? e.ObjectName : sam)}");
+            if (!string.IsNullOrEmpty(sam)) Console.WriteLine($"             {e.Get("distinguishedName")}");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"{entries.Count} protected principal(s).");
+        return 0;
+    }
+
     case "get-adspns":
     {
         // LDAP-search a DC for accounts that carry a servicePrincipalName — the target-selection
