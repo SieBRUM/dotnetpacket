@@ -2253,3 +2253,13 @@ captures here (what differs, why, and whether it is detection-relevant).
   search path. The ldap-query command runs an arbitrary filter + optional attribute list over the
   default NtlmBind — the SOC ldapsearch equivalent. 14 parser unit tests; live-validated against the
   lab DC (compound (&(objectClass=user)(userAccountControl=512)) filter). No divergence.
+
+- **2026-12-24 — Kerberoast AES etype support (get-userspns `aes` + explicit-SPN mode).** The
+  Kerberoast path can now request AES-256 (etype 18) or AES-128 (etype 17) service tickets instead
+  of the RC4 (23) downgrade, via a get-userspns `aes`/`aes128` toggle; KerberosClient.Kerberoast
+  gained a serviceEtype parameter (default RC4, the classic downgrade). get-userspns also accepts an
+  explicit SPN (a token containing "/") and roasts it directly, skipping LDAP discovery — needed on
+  hosts whose roastable account is not an objectCategory=person (machine/krbtgt SPN). The $krb5tgs$
+  AES layout (12-byte checksum last) was already in the formatter; now exercised and pinned by unit
+  tests, and live-validated against the lab (HOST/vm.lab.local -> $krb5tgs$18, both req modes).
+  Supersedes the earlier "AES etypes / ccache output not ported" note for Kerberoast. 453 tests pass.

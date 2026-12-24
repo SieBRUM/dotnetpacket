@@ -1524,3 +1524,15 @@ than impacket. `ServerName` is ignored by the server (MS-SAMR 3.1.5.1.2), so an 
 string is sent; the fingerprint that matters is the opnum, `InVersion`, and the
 `SAMPR_REVISION_INFO` revision. Detections keyed on "opnum 0 / opnum 57 opens SAM" will
 not match this client; a Windows-like detection keyed on opnum 64 will.
+
+## Kerberoast: RC4-downgrade vs AES request etype (get-userspns)
+
+The classic Kerberoast requests the service ticket with an RC4 (etype 23) req-body etype list to
+coax a crackable RC4-encrypted ticket out of accounts that still hold an RC4 key — a well-known
+attacker downgrade and a strong detection signal (a TGS-REQ whose req-body etype is RC4-only).
+DotNetPacket's get-userspns sends that RC4 downgrade by default, matching impacket's GetUserSPNs,
+and now also offers an `aes` toggle that requests AES-256 (etype 18) / AES-128 (etype 17) like a
+legitimate modern client. The ticket's actual enc-part etype is the service account's key etype
+(an AES-only account yields $krb5tgs$18 regardless of the request), so the research value is the
+*request* etype on the wire: a detection keyed on the RC4-downgrade req-body fires on the default
+path and not on the `aes` path, letting the SOC capture and diff both profiles from this client.

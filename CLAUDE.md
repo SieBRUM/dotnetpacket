@@ -326,7 +326,7 @@ dotnet run --project src/DotNetPacket.Examples -- get-laps <target> [computer] [
 dotnet run --project src/DotNetPacket.Examples -- get-npusers <target> [target-user] [port]   # GetNPUsers: AS-REP roast accounts without pre-auth
 dotnet run --project src/DotNetPacket.Examples -- find-delegation <target> [target-user] [port]   # findDelegation: unconstrained/constrained/protocol-transition/RBCD
 dotnet run --project src/DotNetPacket.Examples -- kerb-tgt <target> [port]   # getTGT: request a Kerberos TGT (RC4 PA-ENC-TIMESTAMP pre-auth)
-dotnet run --project src/DotNetPacket.Examples -- get-userspns <target> [target-user] [port]   # GetUserSPNs: Kerberoast SPN accounts
+dotnet run --project src/DotNetPacket.Examples -- get-userspns <target> [target-user|SPN] [aes] [port]   # GetUserSPNs: Kerberoast SPN accounts (aes = request AES-256 etype-18 tickets, not the RC4 downgrade; an explicit SPN roasts it directly)
 dotnet run --project src/DotNetPacket.Examples -- get-st <target> <impersonate> <target-spn> [port]   # getST (S4U): S4U2self + S4U2proxy constrained-delegation ticket (lab)
 dotnet run --project src/DotNetPacket.Examples -- ldap-signing <lab-host> <domain> [port]   # CheckLDAPStatus: does the DC require LDAP signing
 dotnet run --project src/DotNetPacket.Examples -- rpc-dump-tcp <lab-host> [port]   # DCERPC over TCP (ncacn_ip_tcp)
