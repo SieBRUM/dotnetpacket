@@ -142,6 +142,7 @@ src/
     LdapConnection.cs              #   BER LDAPMessage: GSS-SPNEGO NTLM sign+seal bind (NtlmBind, the default recon bind) + signing probe + simple bind (-ldap-simple-bind / -ldaps) + search + add/modify/delete + WhoAmI (RFC 4532 extended op)
     NtlmLdapSealer.cs              #   NTLM SASL sign-and-seal for a GSS-SPNEGO LDAP bind (impacket spnego.SPNEGOCipher): mechListMIC + per-PDU seal/unseal
     LdapSearch.cs                  #   SearchRequest filters (and/or/equality/present/not/extensibleMatch/raw) + SearchResultEntry types
+    LdapFilterParser.cs            #   RFC 4515 filter-string parser (and/or/not/equality/presence + \XX escapes) for ldap-query
     ILdapSealer.cs                 #   seal/unseal abstraction for a Kerberos (GSS-SPNEGO) bound connection (impl in Examples; keeps Ldap free of Krb5)
     LdapSid.cs                     #   SID binary <-> canonical string (MS-DTYP)
     LdapSecurityDescriptor.cs      #   SR_SECURITY_DESCRIPTOR + DACL/ACE parse + msDS-GroupMSAMembership build (badsuccessor)
@@ -318,6 +319,7 @@ dotnet run --project src/DotNetPacket.Examples -- get-adspns <target> [port]   #
 dotnet run --project src/DotNetPacket.Examples -- get-gpos <target> [port]   # LDAP search for Group Policy objects (display name, SYSVOL path, version)
 dotnet run --project src/DotNetPacket.Examples -- get-adous <target> [port]   # LDAP search for organizationalUnit objects (OU tree; dacledit/badsuccessor target-OU recon)
 dotnet run --project src/DotNetPacket.Examples -- get-adprivusers <target> [port]   # LDAP search for adminCount=1 principals (AdminSDHolder-protected privileged accounts/groups)
+dotnet run --project src/DotNetPacket.Examples -- ldap-query <target> <filter> [attrs-csv] [base-dn] [port]   # generic LDAP search: arbitrary RFC 4515 filter + attributes (ldapsearch equivalent)
 dotnet run --project src/DotNetPacket.Examples -- get-addomain <target> [port]   # LDAP read of the domain NC root (SID, MachineAccountQuota, password/lockout policy, functional level)
 dotnet run --project src/DotNetPacket.Examples -- get-adusers <target> [all] [port]   # GetADUsers: LDAP search for user accounts
 dotnet run --project src/DotNetPacket.Examples -- get-laps <target> [computer] [port]   # GetLAPSPassword: LDAP search for LAPS passwords

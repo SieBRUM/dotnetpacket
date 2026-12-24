@@ -2246,3 +2246,10 @@ captures here (what differs, why, and whether it is detection-relevant).
   privileged accounts and groups) with their object kind and DN. Standard privilege-recon query.
   Live-validated against the lab DC (13 principals: Administrator, krbtgt, Domain/Schema/Enterprise
   Admins, operator groups). Read-only recon; no divergence.
+
+- **2026-12-24 — ldap-query (generic RFC 4515 LDAP search) + LdapFilterParser.** A recursive-descent
+  parser for the LDAP filter-string grammar (conjunction/disjunction/negation/equality/presence +
+  \XX hex escapes; substrings and >=/<=/~= are rejected, not mis-encoded), feeding the existing BER
+  search path. The ldap-query command runs an arbitrary filter + optional attribute list over the
+  default NtlmBind — the SOC ldapsearch equivalent. 14 parser unit tests; live-validated against the
+  lab DC (compound (&(objectClass=user)(userAccountControl=512)) filter). No divergence.

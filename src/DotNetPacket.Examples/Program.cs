@@ -2126,6 +2126,69 @@ switch (args[0])
         return 0;
     }
 
+    case "ldap-query":
+    {
+        // Generic LDAP search: an arbitrary RFC 4515 filter + optional attribute list, over the
+        // default NtlmBind path. The SOC's ldapsearch equivalent for ad-hoc directory recon.
+        const string lqUsage = "usage: ldap-query <domain-fqdn/user[:password]@host> <filter> [attrs-csv] [base-dn] [port]\n" +
+                               "  e.g. ldap-query lab.local/Administrator:'LabAdm1n!Pass'@127.0.0.1 '(&(objectClass=user)(userAccountControl=512))' sAMAccountName,userPrincipalName";
+        Creds _c = Creds.ResolveOrExit(args, 1, lqUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(lqUsage); return 2; }
+
+        int ai = _c.NextIndex;
+        if (args.Length <= ai) { Console.Error.WriteLine(lqUsage); return 2; }
+        string filterText = args[ai++];
+        string[] attrs = args.Length > ai && args[ai].Length > 0 && args[ai] != "-"
+            ? args[ai++].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : Array.Empty<string>();
+        string defaultBase = "dc=" + domainFqdn.Replace(".", ",dc=");
+        string baseDn = args.Length > ai && args[ai].Contains('=') ? args[ai++] : defaultBase;
+        int port = args.Length > ai ? int.Parse(args[ai]) : 389;
+
+        LdapFilter filter;
+        try
+        {
+            filter = LdapFilterParser.Parse(filterText);
+        }
+        catch (FormatException ex)
+        {
+            Console.Error.WriteLine($"Bad filter: {ex.Message}");
+            return 2;
+        }
+
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        IReadOnlyList<SearchEntry> entries = ldap.Search(baseDn, filter, attrs, pageSize: 1000);
+
+        Console.WriteLine($"Querying {host} ({baseDn}) filter {filterText}");
+        Console.WriteLine();
+        foreach (SearchEntry e in entries)
+        {
+            Console.WriteLine($"dn: {e.ObjectName}");
+            foreach (SearchAttribute a in e.Attributes)
+            {
+                foreach (byte[] v in a.Values)
+                {
+                    // Print printable values as text; otherwise hex (SIDs, GUIDs, SDs).
+                    bool printable = v.Length > 0 && Array.TrueForAll(v, b => b >= 0x09 && b != 0x7f && (b >= 0x20 || b is 0x09 or 0x0a or 0x0d));
+                    string shown = printable ? System.Text.Encoding.UTF8.GetString(v) : "0x" + Convert.ToHexString(v);
+                    Console.WriteLine($"    {a.Type}: {shown}");
+                }
+            }
+            Console.WriteLine();
+        }
+
+        Console.WriteLine($"{entries.Count} entr{(entries.Count == 1 ? "y" : "ies")}.");
+        return 0;
+    }
+
     case "get-adspns":
     {
         // LDAP-search a DC for accounts that carry a servicePrincipalName — the target-selection
