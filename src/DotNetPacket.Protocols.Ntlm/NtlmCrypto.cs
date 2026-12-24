@@ -168,6 +168,23 @@ public static class NtlmCrypto
     }
 
     /// <summary>
+    /// LM one-way function (LMOWFv1, MS-NLMP 3.3.1): DES-encrypt the constant "KGS!@#$%" under the
+    /// uppercased, 14-byte-padded OEM password split into two 7-byte halves. Needed for the LM
+    /// cross-encryption field of SamrChangePasswordUser (changepasswd hash path). Port of impacket's
+    /// <c>ntlm.LMOWFv1</c>.
+    /// </summary>
+    public static byte[] LmOwfV1(string password)
+    {
+        byte[] magic = Encoding.ASCII.GetBytes("KGS!@#$%");
+        var pw = new byte[14];
+        byte[] upper = Encoding.ASCII.GetBytes(password.ToUpperInvariant());
+        Array.Copy(upper, 0, pw, 0, Math.Min(upper.Length, 14));
+        byte[] o1 = DesEncryptBlock(ExpandDesKey(pw[..7]), magic);
+        byte[] o2 = DesEncryptBlock(ExpandDesKey(pw[7..14]), magic);
+        return o1.Concat(o2).ToArray();
+    }
+
+    /// <summary>
     /// Expands a 7-byte key into an 8-byte DES key (the classic LM/MS "str_to_key"), parity
     /// bit in the LSB where .NET's DES expects it. Port of impacket's <c>crypto.transformKey</c>;
     /// shared with the DRSUAPI (DCSync) per-RID DES layer.

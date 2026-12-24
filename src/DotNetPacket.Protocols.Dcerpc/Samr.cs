@@ -223,6 +223,7 @@ public static class Samr
     private const ushort OpnumCreateUser2InDomain = 50;
     private const ushort OpnumUnicodeChangePasswordUser2 = 55;
     private const ushort OpnumSetInformationUser2 = 58;
+    private const ushort OpnumChangePasswordUser = 38;
     private const ushort OpnumGetUserDomainPasswordInformation = 44;
 
     /// <summary>ACCOUNT type for a machine/computer account (ACB_WSTRUST).</summary>
@@ -700,6 +701,46 @@ public static class Samr
         byte[] stub = pipe.Call(OpnumSetInformationUser2, EncodeSetPasswordInternal4New(userHandle, newPassword, sessionKey, salt));
         var reader = new NdrReader(stub);
         return reader.ReadUInt32();
+    }
+
+    /// <summary>
+    /// SamrChangePasswordUser (opnum 38): change a user's password proving knowledge of the OLD NT
+    /// hash (the changepasswd hash path / pass-the-hash password change — no plaintext old password,
+    /// no admin rights). Port of impacket's <c>hSamrChangePasswordUser</c>. The three MS-SAMR
+    /// cross-encryptions prove possession and bind the new NT and LM hashes together. Returns the NT
+    /// status (0 = changed). <paramref name="userHandle"/> is opened on the target account.
+    /// </summary>
+    public static uint ChangePasswordUser(DcerpcPipe pipe, byte[] userHandle, byte[] oldNt, byte[] newNt, byte[] newLm)
+    {
+        byte[] stub = pipe.Call(OpnumChangePasswordUser, EncodeChangePasswordUser(userHandle, oldNt, newNt, newLm));
+        return new NdrReader(stub).ReadUInt32();
+    }
+
+    /// <summary>
+    /// Encodes the SamrChangePasswordUser request (exposed for tests). Deterministic for fixed hashes.
+    /// Layout (MS-SAMR 3.1.5.10.3): UserHandle, LmPresent=0 + two NULL LM pointers, NtPresent=1 +
+    /// OldNtEncryptedWithNewNt + NewNtEncryptedWithOldNt (unique ptrs to 16-byte blobs),
+    /// NtCrossEncryptionPresent=0 + NULL, LmCrossEncryptionPresent=1 + NewLmEncryptedWithNewNt.
+    /// </summary>
+    public static byte[] EncodeChangePasswordUser(byte[] userHandle, byte[] oldNt, byte[] newNt, byte[] newLm)
+    {
+        byte[] oldNtEncNewNt = Ntlm.NtlmCrypto.SamEncryptNtlmHash(oldNt, newNt);
+        byte[] newNtEncOldNt = Ntlm.NtlmCrypto.SamEncryptNtlmHash(newNt, oldNt);
+        byte[] newLmEncNewNt = Ntlm.NtlmCrypto.SamEncryptNtlmHash(newLm, newNt);
+
+        var ndr = new NdrWriter();
+        ndr.WriteContextHandle(userHandle);
+        ndr.WriteByte(0); ndr.Align(4);              // LmPresent = 0
+        ndr.WriteReferent(false);                     // OldLmEncryptedWithNewLm = NULL
+        ndr.WriteReferent(false);                     // NewLmEncryptedWithOldLm = NULL
+        ndr.WriteByte(1); ndr.Align(4);              // NtPresent = 1
+        ndr.WriteReferent(true); ndr.WriteBytes(oldNtEncNewNt);  // OldNtEncryptedWithNewNt (16)
+        ndr.WriteReferent(true); ndr.WriteBytes(newNtEncOldNt);  // NewNtEncryptedWithOldNt (16)
+        ndr.WriteByte(0); ndr.Align(4);              // NtCrossEncryptionPresent = 0
+        ndr.WriteReferent(false);                     // NewNtEncryptedWithNewLm = NULL
+        ndr.WriteByte(1); ndr.Align(4);              // LmCrossEncryptionPresent = 1
+        ndr.WriteReferent(true); ndr.WriteBytes(newLmEncNewNt);  // NewLmEncryptedWithNewNt (16)
+        return ndr.ToArray();
     }
 
     /// <summary>Encodes the SamrCreateUser2InDomain request stub (exposed for tests / offline analysis).</summary>

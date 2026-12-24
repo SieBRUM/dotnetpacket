@@ -2293,3 +2293,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   expired flag the impacket-faithful template sets) and rejects the OLD (STATUS_LOGON_FAILURE), then
   deleted it. Faithful port (no wire divergence). 455 tests pass; rpc-addcomputer stale "deferred"
   note for the password-set is now obsolete.
+
+- **2026-12-24 — SamrChangePasswordUser (opnum 38) + rpc-changepw-hash (changepasswd hash path).**
+  Pass-the-hash password change: prove the OLD NT hash (no plaintext, no admin) and set a new
+  password, via the three MS-SAMR cross-encryptions (OldNtEncNewNt / NewNtEncOldNt / NewLmEncNewNt,
+  each DES SamEncryptNTLMHash). Added NtlmCrypto.LmOwfV1 (LMOWFv1) for the LM cross-encryption field.
+  Request layout (108 bytes) reproduced from a live impacket capture; the three crypto blobs match
+  stock impacket crypto.SamEncryptNTLMHash and LMOWFv1 matches ntlm.LMOWFv1 (known-answer tests).
+  **Lab limitation:** this Samba AD DC returns STATUS_NOT_IMPLEMENTED (0xC0000002) for opnum 38 —
+  and stock impacket hSamrChangePasswordUser faults identically against it — so the success path is
+  Windows-target-pending. The wire behaviour IS validated: our request transmits correctly over the
+  live DC and surfaces the server status exactly as impacket does (faithful traffic for diffing).
+  458 tests pass.

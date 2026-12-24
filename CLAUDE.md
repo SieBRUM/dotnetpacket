@@ -108,7 +108,7 @@ src/
     Wkssvc.cs                      #   wkssvc NetrWkstaGetInfo (host/OS recon) + NetrWkstaUserEnum (logged-on users; netview/enum4linux)
     Lsarpc.cs                      #   lsarpc policy open + account/primary domain + SID + DNS/forest info + audit policy (PolicyAuditEventsInformation) + LSA server role (PolicyLsaServerRoleInformation) + privilege enumeration + name<->LUID lookup + privilege display name + per-SID account rights + accounts-with-right (reverse) + GetUserName (LSA whoami)
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2/LsarLookupNames3 (name->SID)
-    Samr.cs                        #   samr connect (SamrConnect5 like Windows, legacy fallback) + enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd) + GetUserDomainPasswordInformation (per-user password policy) + SetInformationUser2 UserInternal4InformationNew (admin password RESET; net rpc password/smbpasswd, SMB3-ApplicationKey-encrypted buffer)
+    Samr.cs                        #   samr connect (SamrConnect5 like Windows, legacy fallback) + enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd) + GetUserDomainPasswordInformation (per-user password policy) + SetInformationUser2 UserInternal4InformationNew (admin password RESET; net rpc password/smbpasswd, SMB3-ApplicationKey-encrypted buffer) + ChangePasswordUser (opnum 38, changepasswd hash path / pass-the-hash change; byte-faithful to impacket, Samba returns NOT_IMPLEMENTED like stock impacket — success path Windows-pending)
     Svcctl.cs                      #   svcctl SCM: service enumeration + per-service config + config2 description (QueryServiceConfig2W) + live status (services.py) + control (psexec, lab-only)
     SmbExecCommand.cs              #   smbexec: service binPath builder — same behaviour as impacket, deliberately divergent string tokens (see WIRE_DIFF)
     Winreg.cs                      #   winreg remote registry (MS-RRP): OpenHKLM/GetVersion/OpenKey/QueryValue/EnumValue/EnumKey/QueryInfoKey (key metadata)/Close + write/save: CreateKey/SetValue/DeleteKey/DeleteValue/SaveKey (reg.py; SaveKey = secretsdump hive-grab)
@@ -187,7 +187,7 @@ src/
     NtlmAuthenticate.cs            #   NTLMSSP AUTHENTICATE (Type 3) parser (ntlmrelayx hash capture)
     NetNtlmv2.cs                   #   NetNTLMv2 hashcat/john formatter (outputToJohnFormat)
     AvPairs.cs                     #   target-info AV_PAIR list
-    NtlmCrypto.cs                  #   MD4/HMAC-MD5/RC4/NTOWFv2/NTLMv2/GSS sign+seal keys + DES SamEncryptNtlmHash (changepasswd)
+    NtlmCrypto.cs                  #   MD4/HMAC-MD5/RC4/NTOWFv2/NTLMv2/GSS sign+seal keys + DES SamEncryptNtlmHash + LMOWFv1 (changepasswd)
     NtlmClient.cs                  #   Type 1 / Type 3 builder (NTLMv2 + MIC + MsvAvTargetName SPN + all-zero MsvAvChannelBindings on SMB (impacket sends none on plain SMB) + NEGOTIATE_KEY_EXCH on SMB login w/ RC4-sealed SPNEGO mechListMIC like Windows); Workstation = NetBIOS-shaped host name (impacket sends empty; see WIRE_DIFF)
     Rc4State.cs                    #   stateful RC4 keystream (continuous sign/seal handle)
     NtlmSecurityContext.cs         #   GSS per-message sign/seal (MS-NLMP 3.4) for DCERPC
@@ -310,6 +310,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-addcomputer <target> <comp
 dotnet run --project src/DotNetPacket.Examples -- rpc-setpassword <target> <target-user> <new-password> [port]   # net rpc password/smbpasswd (SAMR admin RESET): SamrSetInformationUser2 UserInternal4InformationNew (lab, write)
 dotnet run --project src/DotNetPacket.Examples -- atexec <target> <command> [port]   # atexec: Task Scheduler command exec (MS-TSCH, Windows-only)
 dotnet run --project src/DotNetPacket.Examples -- rpc-changepw <target> <newpassword> [port]   # changepasswd (SAMR): change your own password
+dotnet run --project src/DotNetPacket.Examples -- rpc-changepw-hash <target> <target-user> <old-nthash-hex> <new-password> [port]   # changepasswd hash path (SAMR SamrChangePasswordUser): pass-the-hash password change (lab, write; Samba NOT_IMPLEMENTED)
 dotnet run --project src/DotNetPacket.Examples -- smb-ntlminfo <lab-host> [port]   # DumpNTLMInfo: host/OS/DNS names from the NTLM handshake (no creds)
 dotnet run --project src/DotNetPacket.Examples -- badsuccessor <search|add|delete|modify> <target> [dmsa] [target-ou] [target]   # BadSuccessor dMSA (lab)
 dotnet run --project src/DotNetPacket.Examples -- ldap-whoami <domain-fqdn/user[:password]@host> [port]   # RFC 4532 LDAP "Who am I?" extended op (authzId of the bound identity)
