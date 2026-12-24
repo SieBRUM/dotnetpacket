@@ -2341,3 +2341,18 @@ captures here (what differs, why, and whether it is detection-relevant).
   a wrong-key → null negative test); `dpapi-masterkey` recovers it end-to-end from a masterkey file.
   **Next:** the `DPAPI_BLOB` decrypt (credentials/Vault payloads) that consumes this master key —
   v0.86.0. 467 tests pass.
+
+- **2026-12-24 — DPAPI blob decryption (`DpapiBlob` + `dpapi-blob`).** The payload half of the DPAPI
+  offline path, ported from impacket's `dpapi.DPAPI_BLOB` (`decrypt` + `deriveKey`): parse a
+  DPAPI_BLOB and decrypt it with the 64-byte master key from `dpapi-masterkey` (+ optional
+  application entropy) — `sessionKey = HMAC-SHA512(SHA1(masterKey), Salt[‖entropy])`, AES-256-CBC
+  (zero IV) decrypt + PKCS7 unpad, and the signature check (both impacket sign constructions:
+  `HMAC(keyHash, HMac‖[entropy]‖toSign)` and the raw ipad/opad variant, where `toSign =
+  rawData[20 : len−SignLen−4]`). Exposed as `dpapi-blob <blob-file> <masterkey-hex> [entropy-hex]`
+  (prints the cleartext hex, plus ASCII when printable). Decrypt-only, fully offline; DPAPI blobs
+  wrap credentials, Vault items, browser secrets, Wi-Fi keys, etc. **Validation:** a known-answer
+  test on a blob synthesized with impacket's own `DPAPI_BLOB` (AES-256/SHA-512) and verified to
+  round-trip through stock impacket's `decrypt` to the same cleartext (plus a wrong-key → null
+  negative); `dpapi-blob` recovers it end-to-end from a blob file, chaining from the `dpapi-masterkey`
+  output. The modern AES-256+SHA-512 scheme is implemented; the legacy 3DES "extend-the-key" branch
+  is noted pending (no offline oracle exercised it). 469 tests pass.

@@ -120,6 +120,7 @@ src/
     DrsCrypto.cs                   #   DCSync secret decryption: ENCRYPTED_PAYLOAD (MD5+RC4+CRC32) + per-RID DES (MS-SAMR); decrypt-only, lab-first
     SamLocalCrypto.cs              #   secretsdump LOCAL SAM-hive hash decryption (offline): syskey descramble + hashedBootKey (RC4 rev-1 / AES rev-2) + NT-hash decrypt (legacy RC4 + AES-CBC) -> per-RID DES (reuses DrsCrypto); decrypt-only
     DpapiCrypto.cs                 #   DPAPI user-masterkey decryption (offline; impacket dpapi.py): deriveKeysFromUser/Userkey (SHA1/MD4/Protected pre-keys) + MS custom XOR-chaining KDF + MasterKey decrypt (AES-256/3DES-CBC + HMAC verify) -> 64-byte master key; decrypt-only
+    DpapiBlob.cs                   #   DPAPI blob decryption (offline; impacket dpapi.DPAPI_BLOB): parse + decrypt a DPAPI_BLOB with a master key (+ optional entropy) -> cleartext (AES-256+SHA-512 scheme; sign verify); decrypt-only
     SupplementalCredentials.cs     #   DCSync supplementalCredentials parse: USER_PROPERTIES -> Kerberos keys (aes256/aes128/des) + cleartext (MS-SAMR 2.2.10)
     PrefixTable.cs                 #   SCHEMA_PREFIX_TABLE + MakeAttid ATTRTYP<->OID conversion (MS-DRSR 5.16.4)
     IDcerpcTransport.cs            #   transport abstraction (ncacn_np vs ncacn_ip_tcp)
@@ -350,6 +351,7 @@ dotnet run --project src/DotNetPacket.Examples -- getpac <dc-host> <service-user
 dotnet run --project src/DotNetPacket.Examples -- ticketer <domain-fqdn> <netbios-domain> <domain-sid> <username> <krbtgt-key-hex> [user-rid=500]   # ticketer: forge a golden-ticket TGT (+signed PAC) into a ccache (lab)
 dotnet run --project src/DotNetPacket.Examples -- sam-decrypt <bootkey-hex> <F-hex> <rid> <enc-nthash-hex> [aes-salt-hex]   # secretsdump LOCAL SAM-hash decrypt (offline): hashedBootKey + NT-hash from hive-derived hex (legacy RC4; pass AES salt for Win10/2016+)
 dotnet run --project src/DotNetPacket.Examples -- dpapi-masterkey <masterkey-file> <sid> <password|-hash nthash-or-sha1-hex>   # dpapi.py masterkey mode (offline): decrypt a user DPAPI masterkey file -> 64-byte master key
+dotnet run --project src/DotNetPacket.Examples -- dpapi-blob <blob-file> <masterkey-hex> [entropy-hex]   # dpapi.py blob mode (offline): decrypt a DPAPI_BLOB with a master key -> cleartext (AES-256+SHA-512)
 dotnet run --project src/DotNetPacket.Examples -- describe-ticket <file.ccache|file.kirbi>   # describeTicket: parse + print a ccache/kirbi's credentials (offline)
 dotnet run --project src/DotNetPacket.Examples -- ticket-converter <input.kirbi|input.ccache> <output>   # ticketConverter: kirbi <-> ccache (offline)
 dotnet run --project src/DotNetPacket.Examples -- mssql-cbt <lab-host> [port]   # checkMSSQLStatus: TDS PRELOGIN encryption posture (channel-binding precondition)

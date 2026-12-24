@@ -3577,6 +3577,34 @@ switch (args[0])
         return 0;
     }
 
+    case "dpapi-blob":
+    {
+        // dpapi.py blob decrypt (offline): decrypt a raw DPAPI_BLOB file with a 64-byte master key
+        // (from dpapi-masterkey), optionally with application entropy. No network.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: dpapi-blob <blob-file> <masterkey-hex> [entropy-hex]");
+            return 2;
+        }
+
+        byte[] blob = File.ReadAllBytes(args[1]);
+        byte[] masterKey = Convert.FromHexString(args[2]);
+        byte[]? entropy = args.Length > 3 ? Convert.FromHexString(args[3]) : null;
+
+        byte[]? clear = DpapiBlob.Decrypt(blob, masterKey, entropy);
+        Console.WriteLine($"dpapi-blob (offline) {args[1]}");
+        if (clear is null)
+        {
+            Console.Error.WriteLine("  decrypt failed: signature check did not pass (wrong master key/entropy?)");
+            return 1;
+        }
+
+        Console.WriteLine($"  cleartext ({clear.Length} bytes) hex : {Convert.ToHexString(clear).ToLowerInvariant()}");
+        bool printable = Array.TrueForAll(clear, c => c == 9 || c == 10 || c == 13 || (c >= 0x20 && c < 0x7f));
+        if (printable) Console.WriteLine($"  cleartext ascii        : {System.Text.Encoding.ASCII.GetString(clear)}");
+        return 0;
+    }
+
     case "ticket-converter":
     {
         // ticketConverter.py: convert a .kirbi (KRB-CRED DER, mimikatz/Rubeus) to an MIT .ccache
