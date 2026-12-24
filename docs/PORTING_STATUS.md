@@ -2305,3 +2305,22 @@ captures here (what differs, why, and whether it is detection-relevant).
   Windows-target-pending. The wire behaviour IS validated: our request transmits correctly over the
   live DC and surfaces the server status exactly as impacket does (faithful traffic for diffing).
   458 tests pass.
+
+- **2026-12-24 — secretsdump LOCAL SAM-hash decryption crypto (`SamLocalCrypto` + `sam-decrypt`).**
+  The offline SAM-hive hash-decryption core of `secretsdump.py` LOCAL mode, ported from impacket's
+  `LocalOperations.getBootKey`, `SAMHashes` and `CryptoCommon`: (1) syskey/bootKey descramble (the
+  fixed JD/Skew1/GBG/Data permutation); (2) hashedBootKey derivation from the SAM domain `F` value —
+  both the legacy RC4 scheme (Key0 rev 0x01: `RC4(MD5(Salt‖QWERTY‖bootKey‖DIGITS), Key‖CheckSum)`)
+  and the modern AES-CBC scheme (rev 0x02: `AES-CBC-decrypt(bootKey, Data, iv=Salt)`, Win10/2016+);
+  (3) per-user NT/LM hash decrypt — legacy `RC4(MD5(hbk‖rid‖constant))` and new-style
+  `AES-CBC-decrypt(hbk, Hash, iv=Salt)` — then the per-RID DES layer (reuses `DrsCrypto.DeriveKey`/
+  `RemoveDesLayer`, shared with DCSync; MS-SAMR 2.2.11.1). Offline/decrypt-only: operates on hive-
+  derived hex you already extracted (e.g. via `rpc-regsave` / `reg save`). Exposed as an observable
+  offline command `sam-decrypt <bootkey-hex> <F-hex> <rid> <enc-nthash-hex> [aes-salt-hex]`.
+  **Validation:** six known-answer tests whose expected values were produced by impacket's own
+  `CryptoCommon`/`SAMHashes` primitives on crafted inputs (bootKey descramble, both hashedBootKey
+  schemes, both NT-hash schemes, deriveKey) — byte-for-byte parity with stock impacket, no Windows
+  hive needed; the `sam-decrypt` command reproduces the legacy KAT end-to-end. **Pending:** the regf
+  hive binary-format reader and the end-to-end `secretsdump-local <SYSTEM> <SAM>` file command
+  (needs real hive artifacts to validate parsing; the crypto they would feed is done here). 464
+  tests pass.

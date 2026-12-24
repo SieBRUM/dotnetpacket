@@ -118,6 +118,7 @@ src/
     Epm.cs                         #   endpoint mapper ept_map (resolve an interface to its TCP port)
     Drsuapi.cs                     #   DRSUAPI (MS-DRSR): DRSBind/DRSDomainControllerInfo/DRSCrackNames/DRSGetNCChanges (EXOP_REPL_OBJ) — DCSync replication (secretsdump)
     DrsCrypto.cs                   #   DCSync secret decryption: ENCRYPTED_PAYLOAD (MD5+RC4+CRC32) + per-RID DES (MS-SAMR); decrypt-only, lab-first
+    SamLocalCrypto.cs              #   secretsdump LOCAL SAM-hive hash decryption (offline): syskey descramble + hashedBootKey (RC4 rev-1 / AES rev-2) + NT-hash decrypt (legacy RC4 + AES-CBC) -> per-RID DES (reuses DrsCrypto); decrypt-only
     SupplementalCredentials.cs     #   DCSync supplementalCredentials parse: USER_PROPERTIES -> Kerberos keys (aes256/aes128/des) + cleartext (MS-SAMR 2.2.10)
     PrefixTable.cs                 #   SCHEMA_PREFIX_TABLE + MakeAttid ATTRTYP<->OID conversion (MS-DRSR 5.16.4)
     IDcerpcTransport.cs            #   transport abstraction (ncacn_np vs ncacn_ip_tcp)
@@ -346,6 +347,7 @@ dotnet run --project src/DotNetPacket.Examples -- dcsync-k <target> <target-user
 dotnet run --project src/DotNetPacket.Examples -- dcsync-all-k <target> <dc-fqdn> [netbios-domain] [epm-port]   # whole-domain DCSync with Kerberos (-k): sealed SAMR enum + DRSUAPI replication (lab)
 dotnet run --project src/DotNetPacket.Examples -- getpac <dc-host> <service-user> <domain-fqdn> <impersonate-user> <service-key-hex> [krbtgt-key-hex] [port]   # getPac: S4U2self + decrypt + parse the PAC ([MS-PAC]) + verify its signatures (lab)
 dotnet run --project src/DotNetPacket.Examples -- ticketer <domain-fqdn> <netbios-domain> <domain-sid> <username> <krbtgt-key-hex> [user-rid=500]   # ticketer: forge a golden-ticket TGT (+signed PAC) into a ccache (lab)
+dotnet run --project src/DotNetPacket.Examples -- sam-decrypt <bootkey-hex> <F-hex> <rid> <enc-nthash-hex> [aes-salt-hex]   # secretsdump LOCAL SAM-hash decrypt (offline): hashedBootKey + NT-hash from hive-derived hex (legacy RC4; pass AES salt for Win10/2016+)
 dotnet run --project src/DotNetPacket.Examples -- describe-ticket <file.ccache|file.kirbi>   # describeTicket: parse + print a ccache/kirbi's credentials (offline)
 dotnet run --project src/DotNetPacket.Examples -- ticket-converter <input.kirbi|input.ccache> <output>   # ticketConverter: kirbi <-> ccache (offline)
 dotnet run --project src/DotNetPacket.Examples -- mssql-cbt <lab-host> [port]   # checkMSSQLStatus: TDS PRELOGIN encryption posture (channel-binding precondition)

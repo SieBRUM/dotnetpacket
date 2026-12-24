@@ -3500,6 +3500,34 @@ switch (args[0])
         return 0;
     }
 
+    case "sam-decrypt":
+    {
+        // secretsdump.py LOCAL SAM path (offline): given the SYSTEM-hive bootKey, the SAM domain F
+        // value, an account RID and its encrypted NT-hash blob, decrypt the account NT hash. Inputs
+        // are hex you already extracted from the hives (e.g. via rpc-regsave / reg save). No network,
+        // no credentials. Pass the 16-byte AES salt as the last arg for the modern (Win10/2016+)
+        // SAM_HASH_AES scheme; omit it for the legacy RC4 scheme.
+        if (args.Length < 5)
+        {
+            Console.Error.WriteLine("usage: sam-decrypt <bootkey-hex> <F-hex> <rid> <enc-nthash-hex> [aes-salt-hex]");
+            return 2;
+        }
+
+        byte[] bootKey = Convert.FromHexString(args[1]);
+        byte[] fValue = Convert.FromHexString(args[2]);
+        uint rid = uint.Parse(args[3]);
+        byte[] encHash = Convert.FromHexString(args[4]);
+        byte[]? salt = args.Length > 5 ? Convert.FromHexString(args[5]) : null;
+
+        byte[] hashedBootKey = SamLocalCrypto.HashedBootKey(fValue, bootKey);
+        byte[] nt = SamLocalCrypto.DecryptHash(rid, encHash, SamLocalCrypto.NtPassword, hashedBootKey, salt);
+
+        Console.WriteLine($"sam-decrypt (secretsdump LOCAL) RID {rid}, {(salt is null ? "legacy RC4" : "AES")} scheme");
+        Console.WriteLine($"  hashedBootKey : {Convert.ToHexString(hashedBootKey).ToLowerInvariant()}");
+        Console.WriteLine($"  NT hash       : {Convert.ToHexString(nt).ToLowerInvariant()}");
+        return 0;
+    }
+
     case "ticket-converter":
     {
         // ticketConverter.py: convert a .kirbi (KRB-CRED DER, mimikatz/Rubeus) to an MIT .ccache
