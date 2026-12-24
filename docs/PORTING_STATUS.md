@@ -2235,3 +2235,8 @@ captures here (what differs, why, and whether it is detection-relevant).
   (OutVersion + OutRevisionInfo + handle + status) byte-validated against a captured Samba reply, and
   the whole SAMR suite (rpc-enumusers/enumgroups/domaininfo/net/samrdump) re-validated live through the
   new path. 437 tests pass. See WIRE_DIFF.
+
+- **2026-12-24 — get-adous (LDAP organizationalUnit enumeration).** LDAP search (objectClass=
+  organizationalUnit) over the default NtlmBind path, printing each OU DN, description, and whether it
+  links a GPO. Directory-structure recon and the target-OU input for dacledit/badsuccessor. Live-
+  validated against the lab DC (OU=Domain Controllers, has linked GPO). Read-only recon; no divergence.

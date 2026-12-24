@@ -2040,6 +2040,45 @@ switch (args[0])
         return 0;
     }
 
+    case "get-adous":
+    {
+        // LDAP-search a DC for organizationalUnit objects — the directory's OU tree (structure recon,
+        // and the target-OU input for dacledit / badsuccessor). Read-only recon; no divergence.
+        const string goUsage = "usage: get-adous <domain-fqdn/user[:password]@host> [port]   (e.g. lab.local/Administrator:'LabAdm1n!Pass'@127.0.0.1)";
+        Creds _c = Creds.ResolveOrExit(args, 1, goUsage);
+        string host = _c.Host, password = _c.PasswordOrEmpty, domainFqdn = _c.DomainOrEmpty;
+        if (string.IsNullOrEmpty(domainFqdn)) { Console.Error.WriteLine(goUsage); return 2; }
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 389;
+
+        string baseDn = "dc=" + domainFqdn.Replace(".", ",dc=");
+        string bindName = _c.User.Contains('@') ? _c.User : $"{_c.User}@{domainFqdn}";
+
+        using LdapConnection ldap = LdapAuth.ConnectAndBind(host, port, bindName, password, domainFqdn, out LdapBindResponse bind);
+        if (!bind.Success)
+        {
+            Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
+            return 1;
+        }
+
+        LdapFilter filter = LdapFilter.Equal("objectClass", "organizationalUnit");
+        string[] attrs = { "ou", "distinguishedName", "description", "gPLink" };
+        IReadOnlyList<SearchEntry> entries = ldap.Search(baseDn, filter, attrs, pageSize: 1000);
+
+        Console.WriteLine($"Querying {host} ({baseDn}) for organizationalUnit objects");
+        Console.WriteLine();
+        foreach (SearchEntry e in entries)
+        {
+            Console.WriteLine(e.Get("distinguishedName") is { Length: > 0 } dn ? dn : e.ObjectName);
+            string desc = e.Get("description");
+            if (!string.IsNullOrEmpty(desc)) Console.WriteLine($"    description: {desc}");
+            if (!string.IsNullOrEmpty(e.Get("gPLink"))) Console.WriteLine($"    (has linked GPO)");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"{entries.Count} organizationalUnit object(s).");
+        return 0;
+    }
+
     case "get-adspns":
     {
         // LDAP-search a DC for accounts that carry a servicePrincipalName — the target-selection
