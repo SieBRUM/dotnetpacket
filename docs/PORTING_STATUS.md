@@ -2213,3 +2213,9 @@ captures here (what differs, why, and whether it is detection-relevant).
   (Administrator -> S-1-5-21-...-500) and live-validated via rpc-lookupnames3 (Administrator/Guest/
   Domain Admins/krbtgt). Faithful read-only recon; ClientRevision 2 matches the existing Names2/Sids2
   divergence vs impacket (see WIRE_DIFF). New command rpc-lookupnames3. 434 tests pass.
+- **2026-12-24 — srvsvc NetrShareEnum level 2 (share paths).** Enumerate shares with the level-1
+  fields plus each share SHARE_INFO_2: local filesystem path, permissions, and current/max connection
+  counts. The level-2 fixed part is 4 pointers + 4 DWORDs per element; deferred strings follow per
+  element in field order (name, remark, path, passwd). Byte-validated offline against a 936-byte Samba
+  reply and live-validated via rpc-shares2 (print$ -> C:\\var\\lib\\samba\\printers, IPC$ current-uses 1).
+  Faithful read-only recon; no divergence. New command rpc-shares2. 435 tests pass.

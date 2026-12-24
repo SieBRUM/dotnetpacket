@@ -18,6 +18,19 @@ public sealed record ShareInfo1(string Name, uint RawType, string Remark)
 }
 
 /// <summary>
+/// A SHARE_INFO_2 record (MS-SRVS 2.2.4.23): the level-1 fields (name, type, remark) plus the
+/// share's local filesystem <see cref="Path"/>, access permissions, and current/max connection
+/// counts — the view that reveals where a share maps on disk.
+/// </summary>
+public sealed record ShareInfo2(
+    string Name, uint RawType, string Remark, uint Permissions, uint MaxUses, uint CurrentUses, string Path, string Passwd)
+{
+    public ShareType Type => (ShareType)(RawType & 0x0FFFFFFF);
+
+    public bool IsSpecial => (RawType & 0x80000000) != 0;
+}
+
+/// <summary>
 /// A SESSION_INFO_1 record (MS-SRVS 2.2.4.12): an established SMB session to the server — the client
 /// host, the user, how many files it has open, how long it has been up / idle (seconds), and the
 /// user flags. This is the "who is connected to this server" view that <c>net session</c> / netview
@@ -300,6 +313,78 @@ public static class Srvsvc
             string name = nameRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
             string remark = remarkRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
             shares.Add(new ShareInfo1(name, types[i], remark));
+        }
+
+        return shares;
+    }
+
+    /// <summary>
+    /// NetrShareEnum level 2 (MS-SRVS 3.1.4.8): enumerate shares with the level-1 fields plus each
+    /// share's local path, permissions, and connection counts. Port of impacket's
+    /// <c>hNetrShareEnum</c> at level 2.
+    /// </summary>
+    public static IReadOnlyList<ShareInfo2> NetrShareEnum2(DcerpcPipe pipe)
+    {
+        var ndr = new NdrWriter();
+        ndr.WriteReferent(present: false);                 // ServerName (NULL => local)
+        ndr.WriteUInt32(2);                                // InfoStruct.Level
+        ndr.WriteUInt32(2);                                // SHARE_ENUM_UNION switch
+        ndr.WriteReferent(present: true);                  // Level2 container pointer
+        ndr.WriteUInt32(0);                                // container.EntriesRead
+        ndr.WriteReferent(present: false);                 // container.Buffer (NULL)
+        ndr.WriteUInt32(0xFFFFFFFF);                       // PreferedMaximumLength
+        ndr.WriteReferent(present: false);                 // ResumeHandle (NULL)
+        return ParseShareEnum2(pipe.Call(OpnumNetrShareEnum, ndr.ToArray()));
+    }
+
+    /// <summary>Parses a NetrShareEnum level-2 response stub (exposed for tests and offline analysis).</summary>
+    public static IReadOnlyList<ShareInfo2> ParseShareEnum2(byte[] stub)
+    {
+        var reader = new NdrReader(stub);
+
+        reader.ReadUInt32();                 // InfoStruct.Level
+        reader.ReadUInt32();                 // SHARE_ENUM_UNION switch
+        reader.ReadReferent();               // Level2 container pointer
+        uint entriesRead = reader.ReadUInt32();
+        uint bufferReferent = reader.ReadReferent();
+
+        var shares = new List<ShareInfo2>();
+        if (bufferReferent == 0 || entriesRead == 0)
+        {
+            return shares;
+        }
+
+        reader.ReadUInt32(); // conformant array MaxCount
+
+        // First pass: fixed part of each SHARE_INFO_2 (embedded pointers are referents only here).
+        var nameRefs = new uint[entriesRead];
+        var types = new uint[entriesRead];
+        var remarkRefs = new uint[entriesRead];
+        var perms = new uint[entriesRead];
+        var maxUses = new uint[entriesRead];
+        var curUses = new uint[entriesRead];
+        var pathRefs = new uint[entriesRead];
+        var passwdRefs = new uint[entriesRead];
+        for (int i = 0; i < entriesRead; i++)
+        {
+            nameRefs[i] = reader.ReadReferent();
+            types[i] = reader.ReadUInt32();
+            remarkRefs[i] = reader.ReadReferent();
+            perms[i] = reader.ReadUInt32();
+            maxUses[i] = reader.ReadUInt32();
+            curUses[i] = reader.ReadUInt32();
+            pathRefs[i] = reader.ReadReferent();
+            passwdRefs[i] = reader.ReadReferent();
+        }
+
+        // Second pass: deferred strings, in field order per element (name, remark, path, passwd).
+        for (int i = 0; i < entriesRead; i++)
+        {
+            string name = nameRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            string remark = remarkRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            string path = pathRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            string passwd = passwdRefs[i] != 0 ? reader.ReadConformantVaryingString() : string.Empty;
+            shares.Add(new ShareInfo2(name, types[i], remark, perms[i], maxUses[i], curUses[i], path, passwd));
         }
 
         return shares;
