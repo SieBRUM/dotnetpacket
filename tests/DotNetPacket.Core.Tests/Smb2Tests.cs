@@ -40,6 +40,9 @@ public class Smb2HeaderTests
     }
 }
 
+// Shares the global Smb2ClientIdentity override with Smb2ClientIdentityTests; same collection => no
+// parallel run between them (otherwise an Override(pinned) there races a ClientGuid read here).
+[Collection("Smb2ClientIdentityState")]
 public class Smb2NegotiateRequestTests
 {
     [Fact]
@@ -213,6 +216,7 @@ public class Smb2NegotiateRequestTests
     }
 }
 
+[Collection("Smb2ClientIdentityState")]
 public class Smb2ClientIdentityTests
 {
     [Fact]
