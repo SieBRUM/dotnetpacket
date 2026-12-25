@@ -2356,3 +2356,16 @@ captures here (what differs, why, and whether it is detection-relevant).
   negative); `dpapi-blob` recovers it end-to-end from a blob file, chaining from the `dpapi-masterkey`
   output. The modern AES-256+SHA-512 scheme is implemented; the legacy 3DES "extend-the-key" branch
   is noted pending (no offline oracle exercised it). 469 tests pass.
+
+- **2026-12-25 — DPAPI Credential Manager file parse (`DpapiCredential` + `dpapi-credential`).**
+  Ported from impacket's `dpapi.CredentialFile` + `dpapi.CREDENTIAL_BLOB`: a Credential Manager file
+  (under `%APPDATA%\Microsoft\Credentials\`) wraps a DPAPI_BLOB; `ExtractDpapiBlob` unwraps it,
+  `DpapiBlob.Decrypt` (v0.86.0) decrypts it with the owner's master key, and `ParseCredentialBlob`
+  reads the cleartext CREDENTIAL_BLOB — Target / TargetAlias / Description / Username / Secret
+  (the "Unknown3" field), plus Type, Persist, Flags, LastWritten (FILETIME) and attribute count.
+  Exposed as `dpapi-credential <credential-file> <masterkey-hex> [entropy-hex]`. Parse-only and
+  fully offline (the secret still requires the DPAPI master key). **Validation:** a known-answer
+  test on a credential file built with impacket's own `CredentialFile`/`CREDENTIAL_BLOB`/`DPAPI_BLOB`
+  and verified to round-trip through stock impacket (decrypt + parse) to the same target/username/
+  description/secret; `dpapi-credential` recovers them end-to-end from a credential file, chaining
+  from the `dpapi-masterkey` → blob-decrypt pipeline. 470 tests pass.

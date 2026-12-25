@@ -3605,6 +3605,41 @@ switch (args[0])
         return 0;
     }
 
+    case "dpapi-credential":
+    {
+        // dpapi.py credential mode (offline): parse a Credential Manager file, decrypt its inner
+        // DPAPI_BLOB with the master key (from dpapi-masterkey), and print the stored credential.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: dpapi-credential <credential-file> <masterkey-hex> [entropy-hex]");
+            return 2;
+        }
+
+        byte[] file = File.ReadAllBytes(args[1]);
+        byte[] masterKey = Convert.FromHexString(args[2]);
+        byte[]? entropy = args.Length > 3 ? Convert.FromHexString(args[3]) : null;
+
+        byte[] blob = DpapiCredential.ExtractDpapiBlob(file);
+        byte[]? clear = DpapiBlob.Decrypt(blob, masterKey, entropy);
+        Console.WriteLine($"dpapi-credential (offline) {args[1]}");
+        if (clear is null)
+        {
+            Console.Error.WriteLine("  decrypt failed: signature check did not pass (wrong master key/entropy?)");
+            return 1;
+        }
+
+        DpapiCredential.Credential cred = DpapiCredential.ParseCredentialBlob(clear);
+        Console.WriteLine($"  Target      : {cred.Target}");
+        if (cred.TargetAlias.Length > 0) Console.WriteLine($"  TargetAlias : {cred.TargetAlias}");
+        Console.WriteLine($"  Type        : {cred.Type}   Persist : {cred.Persist}");
+        if (cred.LastWritten is { } lw) Console.WriteLine($"  LastWritten : {lw:yyyy-MM-dd HH:mm:ss}Z");
+        if (cred.Description.Length > 0) Console.WriteLine($"  Description : {cred.Description}");
+        Console.WriteLine($"  Username    : {cred.Username}");
+        Console.WriteLine($"  Secret      : {cred.Secret}");
+        if (cred.AttributeCount > 0) Console.WriteLine($"  Attributes  : {cred.AttributeCount}");
+        return 0;
+    }
+
     case "ticket-converter":
     {
         // ticketConverter.py: convert a .kirbi (KRB-CRED DER, mimikatz/Rubeus) to an MIT .ccache
