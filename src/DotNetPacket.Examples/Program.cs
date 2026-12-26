@@ -4519,6 +4519,27 @@ switch (args[0])
         return 0;
     }
 
+    case "svccreate-demo":
+    {
+        // Offline lab demo: print the NDR request bodies the MS-SCMR service-write path
+        // (services.py / psexec) puts on the wire. Builders only — no network, no target.
+        // impacket origin: dcerpc/v5/scmr.py hRCreateServiceW/hRStartServiceW/hRDeleteService.
+        byte[] demoHandle = Convert.FromHexString("000000000102030405060708090a0b0c0d0e0f10");
+        const string svc = "DotNetPacketSvc";
+        const string bin = "%COMSPEC% /c echo lab";
+
+        Console.WriteLine("MS-SCMR service-write request bodies (lab demo, sample values):");
+        Console.WriteLine($"  sample SC_RPC_HANDLE = {Convert.ToHexString(demoHandle)}");
+        Console.WriteLine();
+        Console.WriteLine("RCreateServiceW (opnum 12):");
+        Console.WriteLine(Hex.Dump(SvcctlWrite.BuildCreateServiceW(demoHandle, svc, svc, bin)));
+        Console.WriteLine("RStartServiceW (opnum 19, no args):");
+        Console.WriteLine(Hex.Dump(SvcctlWrite.BuildStartServiceW(demoHandle)));
+        Console.WriteLine("RDeleteService (opnum 2):");
+        Console.WriteLine(Hex.Dump(SvcctlWrite.BuildDeleteService(demoHandle)));
+        return 0;
+    }
+
     case "rpc-svcctl":
     {
         // Lab-only: generate the remote service-creation ("psexec") wire signature

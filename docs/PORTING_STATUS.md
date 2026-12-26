@@ -2512,3 +2512,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   both AES and RC4 paths against `NL_RECORD` blobs synthesized by stock impacket 0.13.1 (impacket's
   own `NL_RECORD` + `encryptAES`/`RC4(HMAC-MD5)`, round-tripped through impacket's own decrypt before
   baking), recovering the canonical hashcat verifier and all name fields (4 facts). 535 tests pass.
+
+- **2026-12-26 — MS-SCMR svcctl *write* request builders (`SvcctlWrite` + `svccreate-demo`).**
+  Ported the request side of impacket `scmr.hRCreateServiceW` (opnum 12), `hRStartServiceW`
+  (opnum 19) and `hRDeleteService` (opnum 2) — the services.py / psexec service-install path.
+  New `SvcctlWrite` static class building the NDR request bodies with `NdrWriter`, mirroring
+  impacket's field population and defaults (SERVICE_ALL_ACCESS / WIN32_OWN_PROCESS / AUTO_START /
+  ERROR_IGNORE). Builders only (a caller drives them with the existing live `Svcctl` SCM handle);
+  the new `svccreate-demo` command prints the three request bodies offline. **Validation:** 5 KAT
+  facts assert byte-for-byte equality vs stock impacket 0.13.1 `.getData()` — CreateServiceW,
+  DeleteService, StartServiceW (no args), StartServiceW (one arg), and a referent-position fact;
+  the one randomized referent id is forced to this repo's sequential `NdrWriter` value (the
+  documented, protocol-irrelevant divergence), every other byte is impacket's verbatim. 540 tests pass.

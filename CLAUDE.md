@@ -110,6 +110,7 @@ src/
     Lsat.cs                        #   lsat LsarLookupSids/LsarLookupSids2 (SID->name) + LsarLookupNames/LsarLookupNames2/LsarLookupNames3 (name->SID)
     Samr.cs                        #   samr connect (SamrConnect5 like Windows, legacy fallback) + enum (users/groups/aliases)/lookup (domain + name<->RID)/open (domain/user/alias) + QueryInfo (user general + level-21 all) + domain info (general + password/lockout policy) + display info users+groups (samrdump) + GetGroupsForUser + alias members + CreateUser2/DeleteUser (addcomputer, lab) + UnicodeChangePasswordUser2 (changepasswd) + GetUserDomainPasswordInformation (per-user password policy) + SetInformationUser2 UserInternal4InformationNew (admin password RESET; net rpc password/smbpasswd, SMB3-ApplicationKey-encrypted buffer) + ChangePasswordUser (opnum 38, changepasswd hash path / pass-the-hash change; byte-faithful to impacket, Samba returns NOT_IMPLEMENTED like stock impacket — success path Windows-pending)
     Svcctl.cs                      #   svcctl SCM: service enumeration + per-service config + config2 description (QueryServiceConfig2W) + live status (services.py) + control (psexec, lab-only)
+    SvcctlWrite.cs                 #   svcctl service-write request builders: RCreateServiceW/RStartServiceW/RDeleteService NDR bodies (services.py/psexec install path; byte-faithful to impacket scmr hR* request structs)
     SmbExecCommand.cs              #   smbexec: service binPath builder — same behaviour as impacket, deliberately divergent string tokens (see WIRE_DIFF)
     Winreg.cs                      #   winreg remote registry (MS-RRP): OpenHKLM/GetVersion/OpenKey/QueryValue/EnumValue/EnumKey/QueryInfoKey (key metadata)/Close + write/save: CreateKey/SetValue/DeleteKey/DeleteValue/SaveKey (reg.py; SaveKey = secretsdump hive-grab)
     Tsch.cs                        #   Task Scheduler (MS-TSCH) SchRpcRegisterTask/Run/Delete/GetLastRunInfo + atexec task XML (same behaviour as impacket, deliberately divergent IOC constants; see WIRE_DIFF) (Windows-only)
@@ -279,6 +280,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-services <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-svcconfig <target> <service>
 dotnet run --project src/DotNetPacket.Examples -- rpc-svcstatus <target> <service>
 dotnet run --project src/DotNetPacket.Examples -- rpc-svcctl <target>
+dotnet run --project src/DotNetPacket.Examples -- svccreate-demo   # offline: print the MS-SCMR service CreateServiceW/StartServiceW/DeleteService request bodies (lab demo)
 dotnet run --project src/DotNetPacket.Examples -- smbexec <target> <command> [share=C$] [port]   # smbexec: command exec via a one-shot svcctl service (lab-only exec)
 dotnet run --project src/DotNetPacket.Examples -- rpc-hostinfo <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-loggedon <target>   # netview/enum4linux: wkssvc NetrWkstaUserEnum level 1 (interactively logged-on users)
