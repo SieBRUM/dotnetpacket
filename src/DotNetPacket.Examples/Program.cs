@@ -3709,6 +3709,52 @@ switch (args[0])
         return 0;
     }
 
+    case "dpapi-credhist":
+    {
+        // dpapi.py credhist mode (offline): parse a CREDHIST file into its chain of previous
+        // credentials and, given the owner's SID + password, chain-decrypt each entry back to its
+        // SHA1/NTLM hashes (impacket dpapi.CREDHIST_FILE / CREDHIST_ENTRY). No network.
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("usage: dpapi-credhist <credhist-file> [sid password]");
+            return 2;
+        }
+
+        byte[] chRaw = File.ReadAllBytes(args[1]);
+        DpapiCredhist.CredhistFile chf = DpapiCredhist.Parse(chRaw);
+        Console.WriteLine($"dpapi-credhist (offline) {args[1]}");
+        Console.WriteLine($"  Version      : {chf.Version}");
+        Console.WriteLine($"  Current GUID : {Convert.ToHexString(chf.CurrentGuid).ToLowerInvariant()}");
+        Console.WriteLine($"  Entries      : {chf.Entries.Count}");
+
+        if (args.Length >= 4)
+        {
+            // sid supplied for reference; decrypt derives the SID from entry 0 like impacket.
+            byte[]? chKey = DpapiCredhist.DecryptWithPassword(chf, args[3]);
+            if (chKey is null)
+                Console.Error.WriteLine("  decrypt failed: wrong password (no derived key opens entry 0)");
+        }
+
+        for (int n = 0; n < chf.Entries.Count; n++)
+        {
+            DpapiCredhist.Entry e = chf.Entries[n];
+            Console.WriteLine($"  [Entry #{n}]");
+            Console.WriteLine($"    SID        : {e.Sid}");
+            Console.WriteLine($"    HashAlgo   : 0x{e.HashAlgo:x}   CryptAlgo : 0x{e.CryptAlgo:x}   Rounds : {e.Rounds}");
+            Console.WriteLine($"    GUID       : {Convert.ToHexString(e.Guid).ToLowerInvariant()}");
+            if (e.PwdHash is not null && e.NtHash is not null)
+            {
+                Console.WriteLine($"    pwdHash    : {Convert.ToHexString(e.PwdHash).ToLowerInvariant()}");
+                Console.WriteLine($"    ntHash     : {Convert.ToHexString(e.NtHash).ToLowerInvariant()}");
+            }
+            else
+            {
+                Console.WriteLine($"    Data       : {Convert.ToHexString(e.Data).ToLowerInvariant()}");
+            }
+        }
+        return 0;
+    }
+
     case "lsa-secret-decrypt":
     {
         // secretsdump.py SECURITY path (offline): decrypt a \Policy\Secrets LSA secret blob. The key

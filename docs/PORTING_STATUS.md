@@ -2412,3 +2412,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   VAULT_VPOL/VAULT_VCRD artifacts synthesized with impacket 0.13.1's own primitives and confirmed to
   decrypt via both the impacket API and the stock `dpapi.py vault` CLI to the same vault keys and
   cleartext; the C# port reproduces them byte-for-byte. 487 tests pass.
+
+- **2026-12-26 — DPAPI CREDHIST (`DpapiCredhist` + `dpapi-credhist`).**
+  Ported impacket `dpapi.CREDHIST_FILE` + `dpapi.CREDHIST_ENTRY` (the `credhist` mode). A CREDHIST
+  file records the chain of a user's previous credentials; `Parse` walks the length-trailered entry
+  records (newest first), and `DecryptEntry`/`DecryptChain`/`DecryptWithPassword` recover each prior
+  SHA1/NTLM hash — decrypt entry 0 with a key derived from the current password, then chain to older
+  entries via `DpapiCrypto.DeriveKeysFromUserkey` off each recovered hash. Reuses
+  `DpapiCrypto.DeriveKeysFromUser`/`MsKdf`; 3DES-CBC and AES-256-CBC; `CALG_HMAC` uses the SHA1 prf
+  per `CREDHIST_ENTRY.decrypt`; CREDHIST entries carry no HMAC tag, so a decrypt is validated (as in
+  impacket) by requiring the plaintext tail past the hashes to be all-zero. Exposed as
+  `dpapi-credhist <credhist-file> [sid password]`. **Validation:** known-answer tests building single-
+  and two-entry CREDHIST files with impacket's own classes + key derivation, confirmed to parse +
+  chain-decrypt through stock impacket 0.13.1; the C# port reproduces every field, the recovered
+  hashes and the canonical SID. 494 tests pass.
