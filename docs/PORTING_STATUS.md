@@ -2449,3 +2449,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   `keytab-list <keytab-file>`. **Validation:** a known-answer test on a keytab built by stock impacket
   0.13.1's own classes (AES256 + RC4 entries for `host/lab.example$@LAB.LOCAL`); the C# port parses
   every field and re-serializes to identical bytes. 502 tests pass.
+
+- **2026-12-26 — DPAPI domain backup-key handling (`DpapiBackupKey` + `dpapi-backupkey`).**
+  Ported impacket `dpapi.py` backupkeys path: parses `PREFERRED_BACKUP_KEY` (v2 RSA) /
+  `P_BACKUP_KEY` (v1 legacy) / `PVK_FILE_HDR` / `PRIVATE_KEY_BLOB` / `DPAPI_DOMAIN_RSA_MASTER_KEY`
+  (the `G$BCKUPKEY_*` LSA secret a DC stores), emits a byte-identical standard `.pvk`, imports the
+  recovered domain RSA private key (impacket `privatekeyblob_to_pkcs1` equivalent via
+  `RSAParameters`), and PKCS#1-v1.5 decrypts a domain-protected masterkey's DomainKey `SecretData`
+  to the 64-byte masterkey (the impacket `MasterKey` domain-backup branch). New `dpapi-backupkey`
+  command. Decrypt/parse-only, offline. **Validation:** KAT against stock impacket 0.13.1 — all four
+  structures, the `.pvk` bytes, the recovered RSA fields, and the domain-masterkey decrypt (crafted
+  `DPAPI_DOMAIN_RSA_MASTER_KEY` → known masterkey) verified byte-for-byte offline (8 facts). 510
+  tests pass.

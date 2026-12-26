@@ -3636,6 +3636,57 @@ switch (args[0])
         return 0;
     }
 
+    case "dpapi-backupkey":
+    {
+        // dpapi.py backupkeys mode (offline): parse a G$BCKUPKEY_{guid} LSA secret (from reg save /
+        // LSA retrieval), print the domain RSA backup key, and write a standard .pvk. Optionally
+        // decrypt a domain-protected masterkey's DomainKey SecretData with it. No network.
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("usage: dpapi-backupkey <backupkey-file> [out.pvk] [domainkey-secretdata-hex]");
+            return 2;
+        }
+
+        byte[] bkSecret = File.ReadAllBytes(args[1]);
+        uint bkVersion = DpapiBackupKey.ReadKeyVersion(bkSecret);
+        Console.WriteLine($"dpapi-backupkey (offline) {args[1]}");
+        Console.WriteLine($"  KeyVersion : {bkVersion}");
+
+        if (bkVersion == 1)
+        {
+            DpapiBackupKey.LegacyBackupKey lk = DpapiBackupKey.ParseLegacy(bkSecret);
+            Console.WriteLine($"  Legacy key : 0x{Convert.ToHexString(lk.Data).ToLowerInvariant()}");
+            return 0;
+        }
+
+        DpapiBackupKey.PreferredBackupKey pk = DpapiBackupKey.ParsePreferred(bkSecret);
+        DpapiBackupKey.RsaPrivateKeyBlob bkBlob = DpapiBackupKey.ParsePrivateKeyBlob(pk.PrivateKeyBlob);
+        Console.WriteLine($"  RSA bits   : {bkBlob.BitLen}   PubExp : {bkBlob.PubExp}");
+        Console.WriteLine($"  Modulus    : {Convert.ToHexString(bkBlob.Modulus).ToLowerInvariant()}");
+        Console.WriteLine($"  Cert bytes : {pk.CertificateLength}");
+
+        byte[] pvk = DpapiBackupKey.BuildPvk(pk);
+        Console.WriteLine($"  PVK ({pvk.Length} bytes) hex : {Convert.ToHexString(pvk).ToLowerInvariant()}");
+        if (args.Length > 2)
+        {
+            File.WriteAllBytes(args[2], pvk);
+            Console.WriteLine($"  wrote .pvk : {args[2]}");
+        }
+
+        if (args.Length > 3)
+        {
+            byte[] bkSecretData = Convert.FromHexString(args[3]);
+            DpapiBackupKey.DomainRsaMasterKey? dm = DpapiBackupKey.DecryptDomainMasterKey(pvk, bkSecretData);
+            if (dm is null)
+            {
+                Console.Error.WriteLine("  decrypt failed: PKCS#1 padding check did not pass (wrong backup key?)");
+                return 1;
+            }
+            Console.WriteLine($"  MasterKey  : 0x{Convert.ToHexString(dm.MasterKey).ToLowerInvariant()}");
+        }
+        return 0;
+    }
+
     case "dpapi-blob":
     {
         // dpapi.py blob decrypt (offline): decrypt a raw DPAPI_BLOB file with a 64-byte master key
