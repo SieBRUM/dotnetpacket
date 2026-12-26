@@ -198,6 +198,8 @@ src/
     NtlmChallenge.cs               #   NTLMSSP CHALLENGE (Type 2) parser
     NtlmAuthenticate.cs            #   NTLMSSP AUTHENTICATE (Type 3) parser (ntlmrelayx hash capture)
     NetNtlmv2.cs                   #   NetNTLMv2 hashcat/john formatter (outputToJohnFormat)
+    NetNtlmv1.cs                   #   NetNTLMv1 response compute + $NETNTLMv1$ hashcat/john formatter (mode 5500; plain + ESS/NTLM2-session-response) (impacket ntlm.computeResponseNTLMv1)
+    NetNtlmv1Des.cs                #   public single-DES-ECB block helper for NetNtlmv1 (NtlmCrypto's is private; reuses ExpandDesKey)
     AvPairs.cs                     #   target-info AV_PAIR list
     NtlmCrypto.cs                  #   MD4/HMAC-MD5/RC4/NTOWFv2/NTLMv2/GSS sign+seal keys + DES SamEncryptNtlmHash + LMOWFv1 (changepasswd)
     NtlmClient.cs                  #   Type 1 / Type 3 builder (NTLMv2 + MIC + MsvAvTargetName SPN + all-zero MsvAvChannelBindings on SMB (impacket sends none on plain SMB) + NEGOTIATE_KEY_EXCH on SMB login w/ RC4-sealed SPNEGO mechListMIC like Windows); Workstation = NetBIOS-shaped host name (impacket sends empty; see WIRE_DIFF)
@@ -371,6 +373,7 @@ dotnet run --project src/DotNetPacket.Examples -- dpapi-credhist <credhist-file>
 dotnet run --project src/DotNetPacket.Examples -- lsa-secret-decrypt <bootkey-hex> <encrypted-secret-hex> [legacy]   # secretsdump LSA secret decrypt (offline; modern AES default, "legacy" = pre-Vista DES)
 dotnet run --project src/DotNetPacket.Examples -- dpapi-system <bootkey-hex> <encrypted-secret-hex>   # decode the DPAPI_SYSTEM LSA secret -> machine/user DPAPI keys (offline)
 dotnet run --project src/DotNetPacket.Examples -- dcc2-hash <username> <password> [iterations=10240]   # cached domain credential DCC2/mscash2 compute (offline): DCC1 -> DCC2 + $DCC2$ line
+dotnet run --project src/DotNetPacket.Examples -- ntlmv1-hash <user> <domain> <nthash-hex> <server-challenge-hex> [client-challenge-hex]   # NetNTLMv1: compute LM/NT responses + hashcat/john line (plain or ESS; offline, pass-the-hash)
 dotnet run --project src/DotNetPacket.Examples -- describe-ticket <file.ccache|file.kirbi>   # describeTicket: parse + print a ccache/kirbi's credentials (offline)
 dotnet run --project src/DotNetPacket.Examples -- keytab-list <keytab-file>   # keytab (krb5.keytab): parse + print a MIT keytab v2's entries (principal/enctype/kvno) (offline)
 dotnet run --project src/DotNetPacket.Examples -- ticket-converter <input.kirbi|input.ccache> <output>   # ticketConverter: kirbi <-> ccache (offline)

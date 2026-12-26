@@ -3975,6 +3975,34 @@ switch (args[0])
         return 0;
     }
 
+    case "ntlmv1-hash":
+    {
+        // NetNTLMv1 response + $NETNTLMv1$ hashcat/john line (hashcat mode 5500), offline.
+        // Port of impacket ntlm.computeResponseNTLMv1 / get_ntlmv1_response (three-block
+        // ntlmssp_DES_encrypt over the 21-byte DES key schedule) + smbserver.outputToJohnFormat.
+        // Pass an 8-byte client challenge to use the NTLMv1-with-ESS (NTLM2 session response) path.
+        // No network, no credentials sent anywhere; takes a precomputed NT hash (pass-the-hash).
+        if (args.Length < 5)
+        {
+            Console.Error.WriteLine("usage: ntlmv1-hash <user> <domain> <nthash-hex> <server-challenge-hex> [client-challenge-hex]");
+            return 2;
+        }
+
+        string v1User = args[1];
+        string v1Domain = args[2];
+        byte[] v1NtHash = Convert.FromHexString(args[3]);
+        byte[] v1Server = Convert.FromHexString(args[4]);
+        byte[]? v1Client = args.Length > 5 ? Convert.FromHexString(args[5]) : null;
+
+        NetNtlmv1.NetNtlmv1Response v1 = NetNtlmv1.Compute(v1NtHash, null, v1Server, v1Client);
+
+        Console.WriteLine($"NetNTLMv1 user {v1User}, domain {v1Domain}" + (v1Client is null ? "" : " (ESS / NTLM2 session response)"));
+        Console.WriteLine($"  LM resp : {Convert.ToHexString(v1.LmResponse).ToLowerInvariant()}");
+        Console.WriteLine($"  NT resp : {Convert.ToHexString(v1.NtResponse).ToLowerInvariant()}");
+        Console.WriteLine($"  hash    : {NetNtlmv1.Format(v1User, v1Domain, v1Server, v1)}");
+        return 0;
+    }
+
     case "ticket-converter":
     {
         // ticketConverter.py: convert a .kirbi (KRB-CRED DER, mimikatz/Rubeus) to an MIT .ccache

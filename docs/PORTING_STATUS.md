@@ -2476,3 +2476,13 @@ captures here (what differs, why, and whether it is detection-relevant).
   SP800-108 KEK derivation, RFC 3394 unwrap, AES-256-GCM unwrap, and both high-level entry points
   end-to-end (11 facts, structure parsers validated structurally from the same artifact). 521 tests
   pass.
+
+- **2026-12-26 — NetNTLMv1 response compute + `$NETNTLMv1$` formatter (`NetNtlmv1` + `ntlmv1-hash`).**
+  Ported impacket `ntlm.computeResponseNTLMv1` / `get_ntlmv1_response` (the `ntlmssp_DES_encrypt`
+  three-block DES over the 21-byte key schedule) + the `smbserver.outputToJohnFormat` NetNTLMv1 line
+  (hashcat mode 5500), covering both the plain NTLMv1 path and the NTLMv1-with-ESS (NTLM2 session
+  response) path. Compute/format-only, offline, takes an NT hash (pass-the-hash), sends nothing. A
+  small public single-DES-ECB helper (`NetNtlmv1Des`) exposes the primitive `NtlmCrypto` keeps private
+  and reuses its `ExpandDesKey`. New `ntlmv1-hash` command. **Validation:** KAT against stock impacket
+  0.13.1 — response bytes and the exact hashcat line reproduced for both the plain and ESS paths (5
+  facts). 526 tests pass.
