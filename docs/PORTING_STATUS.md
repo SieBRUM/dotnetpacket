@@ -2590,3 +2590,18 @@ captures here (what differs, why, and whether it is detection-relevant).
   impacket 0.13.1 `.getData()` — RETRIEVE-empty request byte-identical (28 bytes); convenience ==
   explicit call; non-empty `pDataIn` differs only in the repo-wide zero-filled NDR pad (impacket 0xBF);
   interface UUID + version + opnum 0; the four action-GUID byte values asserted. 568 tests pass.
+
+- **2026-12-26 — MS-TSTS session-enumeration recon request builders (`Tsts` + `rpc-sessions-ts`).**
+  Ported the qwinsta "who is logged on over RDP" slice of impacket `tsts.py` — request-side builders
+  across two interfaces, both over `\pipe\LSM_API_service`: TermSrvEnumeration
+  (UUID `88143fd0-c28d-4b2b-8fef-8d882f6a9390` v1.0) RpcOpenEnum (opnum 0), RpcGetEnumResult (opnum 5),
+  RpcCloseEnum (opnum 1); TermSrvSession (UUID `484809d6-4239-471b-b5bc-61df8c23ac48` v1.0)
+  RpcGetLoggedOnCount (opnum 15), RpcGetSessionInformationEx (opnum 17). Opnums read verbatim from each
+  NDRCALL's `opnum`. New `Tsts` static class (request-side only; response structs not yet ported); new
+  `rpc-sessions-ts` command drives the counts + session-list cursor over IPC$ and hex-dumps the replies
+  (Windows-only — Samba does not serve LSM_API_service — with a graceful fallback). **Validation:**
+  9 KAT facts (`TstsTests`) vs stock impacket 0.13.1 `.getData()` — both `handle_t` and
+  `ENUM_HANDLE`/`context_handle` marshal as 20-byte NDR blobs (20 zero bytes when null), so every body
+  is byte-identical with **no** heap-pad divergence; verified OpenEnum/GetLoggedOnCount = 20 zero bytes,
+  GetEnumResult null-handle L1 + sample-handle L2, CloseEnum (null + sample), GetSessionInformationEx
+  sid=1/sid=2 L1, and the two interface UUID/version/pipe identities. 577 tests pass.

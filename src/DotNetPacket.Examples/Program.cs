@@ -6126,6 +6126,73 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-sessions-ts":
+    {
+        // qwinsta-style Terminal-Services session recon (MS-TSTS, impacket tsts.py) over
+        // \pipe\LSM_API_service: read the host's logged-on counts (TermSrvSession
+        // RpcGetLoggedOnCount, opnum 15) and walk the session-list cursor (TermSrvEnumeration
+        // RpcOpenEnum -> RpcGetEnumResult -> RpcCloseEnum, opnum 0/5/1). Request-side builders in
+        // DotNetPacket.Protocols.Dcerpc.Tsts; response structs not yet ported, so raw reply stubs are
+        // hex-dumped. LAB-ONLY recon. Windows-only: Samba does not serve LSM_API_service.
+        string _u = $"usage: {args[0]} <[domain/]user[:password]@host> [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, _u);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int port = args.Length > _c.NextIndex ? int.Parse(args[_c.NextIndex]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        Console.WriteLine($"tsts session recon on {host}:");
+
+        // 1) logged-on counts (TermSrvSession, opnum 15)
+        try
+        {
+            DcerpcPipe sess = DcerpcPipe.Open(client, ipc.TreeId, Tsts.TermSrvSession.Pipe);
+            sess.Bind(Tsts.TermSrvSession);
+            byte[] cntReq = Tsts.EncodeGetLoggedOnCount();
+            Console.WriteLine($"[>] RpcGetLoggedOnCount (opnum {Tsts.OpnumGetLoggedOnCount}) request:\n{Hex.Dump(cntReq)}");
+            Console.WriteLine($"[<] response:\n{Hex.Dump(sess.Call(Tsts.OpnumGetLoggedOnCount, cntReq))}");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"[-] Could not reach TermSrvSession (\\{Tsts.TermSrvSession.Pipe}): {ex.Message}");
+            Console.Error.WriteLine("    This target does not expose MS-TSTS (expected on Samba); needs a Windows host.");
+            return 1;
+        }
+
+        // 2) session-list cursor (TermSrvEnumeration, opnum 0 -> 5 -> 1)
+        try
+        {
+            DcerpcPipe en = DcerpcPipe.Open(client, ipc.TreeId, Tsts.TermSrvEnumeration.Pipe);
+            en.Bind(Tsts.TermSrvEnumeration);
+            byte[] openReq = Tsts.EncodeOpenEnum();
+            Console.WriteLine($"[>] RpcOpenEnum (opnum {Tsts.OpnumOpenEnum}) request:\n{Hex.Dump(openReq)}");
+            byte[] openResp = en.Call(Tsts.OpnumOpenEnum, openReq);
+            Console.WriteLine($"[<] response:\n{Hex.Dump(openResp)}");
+
+            // phEnum (ENUM_HANDLE) is the leading 20 bytes of the reply.
+            byte[] handle = openResp.Length >= 20 ? openResp[..20] : new byte[20];
+            byte[] getReq = Tsts.EncodeGetEnumResult(handle, Tsts.Level1);
+            Console.WriteLine($"[>] RpcGetEnumResult (opnum {Tsts.OpnumGetEnumResult}, level 1) request:\n{Hex.Dump(getReq)}");
+            Console.WriteLine($"[<] response:\n{Hex.Dump(en.Call(Tsts.OpnumGetEnumResult, getReq))}");
+
+            en.Call(Tsts.OpnumCloseEnum, Tsts.EncodeCloseEnum(handle));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"[-] TermSrvEnumeration walk failed: {ex.Message}");
+        }
+        return 0;
+    }
+
     case "rpc-setpassword":
     {
         // net rpc password / smbpasswd (SAMR admin RESET): set an arbitrary new password on a target
