@@ -2550,3 +2550,18 @@ captures here (what differs, why, and whether it is detection-relevant).
   with a pinned deterministic Type 1; INTEGRATED_SECURITY_ON set with zero-length user/pass offset-table
   entries; `TDS_SSPI_TOKEN` header stripped on challenge extraction; and (with `NtlmClient`) a valid
   NTLMSSP AUTHENTICATE emitted. 552 tests pass.
+
+- **2026-12-26 — MS-RPRN PrinterBug coercion request builders (`Rprn` + `printerbug`).**
+  Ported the request side of impacket `rprn.hRpcOpenPrinter` (opnum 1), `hRpcOpenPrinterEx`
+  (opnum 69, level-1 SPLCLIENT_CONTAINER with NDR-deferred embedded string pointees) and
+  `hRpcRemoteFindFirstPrinterChangeNotificationEx` (opnum 65 — the coercion trigger: `pszLocalMachine`
+  is the attacker-chosen UNC callback the target spooler authenticates outbound to, plus the
+  `RPC_V2_NOTIFY_OPTIONS`/`..._TYPE` pOptions path, impacket's one-type-per-call `pTypes` model).
+  New `Rprn` static class (MS-RPRN UUID + PRINTER_CHANGE_* consts + builders); lab/owner-authorised
+  detection-research primitive in the same class as the in-tree ntlmrelayx servers it feeds. Request
+  builders only; new `printerbug <target> <listener-unc>` command hex-dumps both requests with a clear
+  coercion banner (no evasion, observable). **Validation:** 5 KAT facts (`RprnTests`) — opnums/flags,
+  and OpenPrinter / OpenPrinterEx / RFFPCNEx (NULL pOptions) / RFFPCNEx (populated RPC_V2_NOTIFY_OPTIONS)
+  byte-identical to stock impacket 0.13.1 `.getData()`, with impacket's per-run-random referent ids
+  forced to this repo's sequential NdrWriter values and impacket's poison-byte alignment pad zeroed
+  (both documented, both lossless w.r.t. the wire structure). 557 tests pass.
