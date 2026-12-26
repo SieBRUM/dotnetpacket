@@ -2565,3 +2565,16 @@ captures here (what differs, why, and whether it is detection-relevant).
   byte-identical to stock impacket 0.13.1 `.getData()`, with impacket's per-run-random referent ids
   forced to this repo's sequential NdrWriter values and impacket's poison-byte alignment pad zeroed
   (both documented, both lossless w.r.t. the wire structure). 557 tests pass.
+
+- **2026-12-26 — MS-PAR async-spooler coercion request builders (`Par` + `par-coerce`).**
+  Ported the async-spooler (SpoolSample / async-PrinterBug) coercion path: `par.hRpcAsyncOpenPrinter`
+  (opnum 0) plus the `RemoteFindFirstPrinterChangeNotificationEx` trigger (opnum 65). impacket 0.13.1
+  ships the Ex struct only in `rprn`, so that struct is the byte oracle for the trigger body; `par.py`
+  mirrors its `RPC_V2_NOTIFY_OPTIONS` structures and the NDR request body is identical over either
+  interface (MS-PAR UUID `76F03F96-CDFD-44FC-A22C-64950A001209` v1.0, reached over ncacn_ip_tcp via the
+  endpoint mapper or `\pipe\spoolss`). New `Par` static class (request builders only); new `par-coerce`
+  command hex-dumps both bodies with an explicit lab/owner-authorised banner (no live traffic emitted).
+  **Validation:** 6 KAT facts (`ParTests`) vs stock impacket 0.13.1 `.getData()` — the FFPCN trigger
+  body byte-identical (no interior pad); AsyncOpenPrinter byte-identical except the repo-wide zero-filled
+  NDR pad (impacket 0xBF/0xAB); referent ids forced to the sequential NdrWriter values; interface
+  UUID/version + opnums 0/65 + SERVER_READ default + PRINTER_CHANGE_ADD_JOB asserted. 563 tests pass.
