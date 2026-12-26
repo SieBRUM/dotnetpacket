@@ -4646,6 +4646,24 @@ switch (args[0])
         return 0;
     }
 
+    case "bkrp-retrieve-demo":
+    {
+        // Offline lab demo: print the MS-BKRP BackuprKey (opnum 0) request body that
+        // dpapi.py `backupkeys` sends to a DC to RETRIEVE the domain backup key.
+        // Builder only — no network, no target. The returned blob (not built here) feeds
+        // the offline `dpapi-backupkey` parser/decrypt.
+        // impacket origin: dcerpc/v5/bkrp.py BackuprKey / hBackuprKey.
+        Console.WriteLine("MS-BKRP BackuprKey request (lab demo):");
+        Console.WriteLine($"  interface  MSRPC_UUID_BKRP = {Bkrp.Uuid} v{Bkrp.VersionMajor}.{Bkrp.VersionMinor}");
+        Console.WriteLine($"  pipe       {Bkrp.Pipe}   (ncacn_np; or ept_map over ncacn_ip_tcp:135)");
+        Console.WriteLine($"  opnum      {Bkrp.OpnumBackuprKey}  (BackuprKey)");
+        Console.WriteLine($"  action     BACKUPKEY_RETRIEVE_BACKUP_KEY_GUID = {Bkrp.RetrieveBackupKeyGuid}");
+        Console.WriteLine();
+        Console.WriteLine("BackuprKey RETRIEVE request body (empty pDataIn, dwParam=0):");
+        Console.WriteLine(Hex.Dump(Bkrp.BuildRetrieveBackupKeyRequest()));
+        return 0;
+    }
+
     case "rpc-svcctl":
     {
         // Lab-only: generate the remote service-creation ("psexec") wire signature

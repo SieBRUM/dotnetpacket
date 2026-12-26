@@ -2578,3 +2578,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   body byte-identical (no interior pad); AsyncOpenPrinter byte-identical except the repo-wide zero-filled
   NDR pad (impacket 0xBF/0xAB); referent ids forced to the sequential NdrWriter values; interface
   UUID/version + opnums 0/65 + SERVER_READ default + PRINTER_CHANGE_ADD_JOB asserted. 563 tests pass.
+
+- **2026-12-26 — MS-BKRP BackuprKey request builder (`Bkrp` + `bkrp-retrieve-demo`).**
+  Ported the request side of impacket `bkrp.py` `BackuprKey` (opnum 0) / `hBackuprKey` — the live
+  domain-backup-key RETRIEVE used by `dpapi.py backupkeys`, i.e. the on-the-wire counterpart to the
+  offline `DpapiBackupKey` parser/decrypt already in-tree. Interface UUID
+  `3dde7c30-165d-11d1-ab8f-00805f14db40` v1.0 over `\PIPE\protected_storage` (or ept_map/ncacn_ip_tcp),
+  plus the four action GUIDs (RETRIEVE / BACKUP / RESTORE / RESTORE_WIN2K). New `Bkrp` static class
+  (request builder + a RETRIEVE convenience); new offline `bkrp-retrieve-demo` command hex-dumps the
+  RETRIEVE request body (feeds `dpapi-backupkey`). **Validation:** 5 KAT facts (`BkrpTests`) vs stock
+  impacket 0.13.1 `.getData()` — RETRIEVE-empty request byte-identical (28 bytes); convenience ==
+  explicit call; non-empty `pDataIn` differs only in the repo-wide zero-filled NDR pad (impacket 0xBF);
+  interface UUID + version + opnum 0; the four action-GUID byte values asserted. 568 tests pass.
