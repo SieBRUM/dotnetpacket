@@ -30,3 +30,4 @@ Thumbs.db
 *.pcap
 *.pcapng
 captures/
+.claude/worktrees/
