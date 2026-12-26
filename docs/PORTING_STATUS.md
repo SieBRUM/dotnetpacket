@@ -2461,3 +2461,18 @@ captures here (what differs, why, and whether it is detection-relevant).
   structures, the `.pvk` bytes, the recovered RSA fields, and the domain-masterkey decrypt (crafted
   `DPAPI_DOMAIN_RSA_MASTER_KEY` → known masterkey) verified byte-for-byte offline (8 facts). 510
   tests pass.
+
+- **2026-12-26 — DPAPI-NG (LAPS v2 / gMSA) offline decryption (`DpapiNg` + `dpapi-ng`).**
+  Ported impacket `dpapi_ng.py`: parsers for `KeyIdentifier`, `GroupKeyEnvelope` (gkdi) and the
+  CMS/`ContentInfo`→`EnvelopedData`-wrapped `EncryptedPasswordBlob`; SP800-108-CTR-HMAC-SHA512 KDF,
+  `compute_l2_key` + `compute_kek` (the non-public-key `-root-key` offline path), RFC 3394 AES key
+  unwrap (`aes_unwrap`), and AES-256-GCM `decrypt_plaintext`. This is the scheme behind Windows LAPS
+  v2 `msLAPS-EncryptedPassword` and gMSA managed passwords. Out of scope (documented): the ECDH/FFC-DH
+  key-agreement path — a public-key `KeyIdentifier` throws `NotSupportedException`; the KDS root key is
+  taken as input, exactly as impacket's offline `-root-key` mode. New `dpapi-ng <blob-file>
+  <rootkey-hex>` command. **Validation:** the DPAPI-NG blob was synthesized with impacket's own
+  `dpapi_ng`/`gkdi` primitives and verified to decrypt back to a known LAPS-JSON cleartext through
+  stock impacket 0.13.1 `compute_kek`/`unwrap_cek`/`decrypt_plaintext`; KAT'd against impacket are the
+  SP800-108 KEK derivation, RFC 3394 unwrap, AES-256-GCM unwrap, and both high-level entry points
+  end-to-end (11 facts, structure parsers validated structurally from the same artifact). 521 tests
+  pass.

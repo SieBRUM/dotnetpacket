@@ -3636,6 +3636,39 @@ switch (args[0])
         return 0;
     }
 
+    case "dpapi-ng":
+    {
+        // impacket dpapi_ng (offline -root-key path): decrypt a DPAPI-NG EncryptedPasswordBlob
+        // (Windows LAPS v2 msLAPS-EncryptedPassword / gMSA) with a KDS root key. No network.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: dpapi-ng <blob-file> <rootkey-hex>");
+            return 2;
+        }
+
+        byte[] ngBlob = File.ReadAllBytes(args[1]);
+        byte[] ngRootKey = Convert.FromHexString(args[2]);
+
+        Console.WriteLine($"dpapi-ng (offline) {args[1]}");
+        byte[] ngClear;
+        try
+        {
+            ngClear = DpapiNg.Decrypt(ngBlob, ngRootKey);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"  decrypt failed: {ex.Message}");
+            return 1;
+        }
+
+        Console.WriteLine($"  cleartext ({ngClear.Length} bytes) hex : {Convert.ToHexString(ngClear).ToLowerInvariant()}");
+        bool ngUtf16 = ngClear.Length >= 2 && ngClear.Length % 2 == 0 && ngClear[1] == 0x00;
+        if (ngUtf16) Console.WriteLine($"  cleartext utf-16le     : {System.Text.Encoding.Unicode.GetString(ngClear)}");
+        bool ngPrintable = Array.TrueForAll(ngClear, c => c == 9 || c == 10 || c == 13 || (c >= 0x20 && c < 0x7f));
+        if (ngPrintable) Console.WriteLine($"  cleartext ascii        : {System.Text.Encoding.ASCII.GetString(ngClear)}");
+        return 0;
+    }
+
     case "dpapi-backupkey":
     {
         // dpapi.py backupkeys mode (offline): parse a G$BCKUPKEY_{guid} LSA secret (from reg save /
