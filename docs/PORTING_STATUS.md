@@ -2486,3 +2486,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   and reuses its `ExpandDesKey`. New `ntlmv1-hash` command. **Validation:** KAT against stock impacket
   0.13.1 — response bytes and the exact hashcat line reproduced for both the plain and ESS paths (5
   facts). 526 tests pass.
+
+- **2026-12-26 — UnPAC-the-hash (`PacCredential` + `unpac-hash`).**
+  Ported impacket `krb5/pac.py` credential structures: `PAC_CREDENTIAL_INFO` (§2.6.1),
+  `PAC_CREDENTIAL_DATA` (§2.6.2), `SECPKG_SUPPLEMENTAL_CRED` (§2.6.3) and
+  `NTLM_SUPPLEMENTAL_CREDENTIAL` (§2.6.4). Decrypts `PAC_CREDENTIAL_INFO.SerializedData` with the
+  AS-REP/TGT reply key at Kerberos key usage **KERB_NON_KERB_SALT = 16** (reusing `Krb5Cipher`),
+  hand-decodes the NDR `PAC_CREDENTIAL_DATA`, and recovers the account LM/NT hashes — the pivot from a
+  PKINIT/certificate TGT to NTLM that the SOC inspects PAC_CREDENTIAL_INFO to catch. Decrypt-only,
+  offline. New `unpac-hash <pac-credential-info-hex> <key-hex> [etype=18]` command. **Validation:**
+  KAT against stock impacket 0.13.1 — PAC_CREDENTIAL_INFO buffers built and encrypted by impacket at
+  key usage 16 for etypes 18/23/17, each decrypting in C# to the exact known NT hash (5 facts). 531
+  tests pass.

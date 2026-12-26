@@ -189,6 +189,7 @@ src/
     S4uReq.cs                      #   S4U2self (PA-FOR-USER) + S4U2proxy (additional-tickets + PA-PAC-OPTIONS) TGS-REQ builders (getST; constrained-delegation abuse)
     KerberosTicket.cs              #   decrypt a Ticket's enc-part (usage 2) + lift the PAC from authorization-data (AD-WIN2K-PAC); getPac
     Pac.cs                         #   MS-PAC parse + signature verify: PACTYPE + KERB_VALIDATION_INFO (NDR) + CLIENT_INFO/UPN_DNS + SERVER/KDC checksum validation (getPac; forged-PAC detection)
+    PacCredential.cs               #   UnPAC-the-hash: decrypt PAC_CREDENTIAL_INFO ([MS-PAC] 2.6.1-2.6.4) with the AS-REP/TGT key (usage 16) -> PAC_CREDENTIAL_DATA -> NTLM_SUPPLEMENTAL_CREDENTIAL -> LM/NT hash (decrypt-only, offline)
     PacBuilder.cs                  #   MS-PAC mint side: build + NDR-encode KERB_VALIDATION_INFO + PAC_ATTRIBUTES_INFO/PAC_REQUESTOR + sign SERVER/KDC checksums (ticketer)
     GoldenTicket.cs                #   forge a golden TGT: EncTicketPart (+PAC) encrypted with the krbtgt key -> Ticket -> ccache (ticketer.py)
   DotNetPacket.Protocols.Ntlm/        # NTLM + SPNEGO (functional auth path)
@@ -361,6 +362,7 @@ dotnet run --project src/DotNetPacket.Examples -- dcsync-all-k <target> <dc-fqdn
 dotnet run --project src/DotNetPacket.Examples -- getpac <dc-host> <service-user> <domain-fqdn> <impersonate-user> <service-key-hex> [krbtgt-key-hex] [port]   # getPac: S4U2self + decrypt + parse the PAC ([MS-PAC]) + verify its signatures (lab)
 dotnet run --project src/DotNetPacket.Examples -- ticketer <domain-fqdn> <netbios-domain> <domain-sid> <username> <krbtgt-key-hex> [user-rid=500]   # ticketer: forge a golden-ticket TGT (+signed PAC) into a ccache (lab)
 dotnet run --project src/DotNetPacket.Examples -- sam-decrypt <bootkey-hex> <F-hex> <rid> <enc-nthash-hex> [aes-salt-hex]   # secretsdump LOCAL SAM-hash decrypt (offline): hashedBootKey + NT-hash from hive-derived hex (legacy RC4; pass AES salt for Win10/2016+)
+dotnet run --project src/DotNetPacket.Examples -- unpac-hash <pac-credential-info-hex> <key-hex> [etype=18]   # UnPAC-the-hash (offline): decrypt a PAC_CREDENTIAL_INFO with the AS-REP/TGT key -> recover LM/NT hash
 dotnet run --project src/DotNetPacket.Examples -- dpapi-masterkey <masterkey-file> <sid> <password|-hash nthash-or-sha1-hex>   # dpapi.py masterkey mode (offline): decrypt a user DPAPI masterkey file -> 64-byte master key
 dotnet run --project src/DotNetPacket.Examples -- dpapi-systemmasterkey <masterkey-file> <machine-or-user-key-hex>   # dpapi.py masterkey SYSTEM path (offline): decrypt a machine DPAPI masterkey file with a DPAPI_SYSTEM machine/user key -> 64-byte master key
 dotnet run --project src/DotNetPacket.Examples -- dpapi-backupkey <backupkey-file> [out.pvk] [domainkey-secretdata-hex]   # dpapi.py backupkeys mode (offline): parse a G$BCKUPKEY_{guid} LSA secret -> domain RSA key + .pvk; optional domain-masterkey decrypt

@@ -3559,6 +3559,42 @@ switch (args[0])
         return 0;
     }
 
+    case "unpac-hash":
+    {
+        // UnPAC-the-hash (offline): given a raw PAC_CREDENTIAL_INFO buffer (as recovered from a
+        // PKINIT/device-cert TGT's PAC) and the AS-REP/TGT reply key, decrypt + NDR-decode the
+        // PAC_CREDENTIAL_DATA and print the user's recovered LM/NT hashes. Decrypt uses Kerberos key
+        // usage KERB_NON_KERB_SALT (16). etype must match the key: 18 (AES-256, default) / 17 (AES-128)
+        // / 23 (RC4). No network, no credentials sent anywhere.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: unpac-hash <pac-credential-info-hex> <key-hex> [etype=18]");
+            return 2;
+        }
+
+        byte[] pacCredInfo = Convert.FromHexString(args[1]);
+        byte[] unpacKey = Convert.FromHexString(args[2]);
+        int unpacEtype = args.Length > 3 ? int.Parse(args[3]) : 18;
+
+        PacCredentialResult res = PacCredential.Decrypt(pacCredInfo, unpacKey, unpacEtype);
+
+        Console.WriteLine($"unpac-hash (UnPAC-the-hash) version {res.Version}, EncryptionType {res.EncryptionType}");
+        foreach (SecpkgSupplementalCred c in res.Credentials)
+        {
+            Console.WriteLine($"  package       : {c.PackageName} ({c.Credentials.Length} bytes)");
+        }
+        if (res.Ntlm is { } ntlm)
+        {
+            Console.WriteLine($"  LM hash       : {Convert.ToHexString(ntlm.LmHash).ToLowerInvariant()}");
+            Console.WriteLine($"  NT hash       : {Convert.ToHexString(ntlm.NtHash).ToLowerInvariant()}");
+        }
+        else
+        {
+            Console.WriteLine("  (no NTLM supplemental credential present)");
+        }
+        return 0;
+    }
+
     case "dpapi-masterkey":
     {
         // dpapi.py masterkey mode (offline): decrypt a user DPAPI masterkey file with the owner's
