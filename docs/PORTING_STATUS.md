@@ -2369,3 +2369,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   and verified to round-trip through stock impacket (decrypt + parse) to the same target/username/
   description/secret; `dpapi-credential` recovers them end-to-end from a credential file, chaining
   from the `dpapi-masterkey` → blob-decrypt pipeline. 470 tests pass.
+
+- **2026-12-26 — secretsdump LSA-secrets decryption (`LsaSecretCrypto` + `lsa-secret-decrypt` / `dpapi-system`).**
+  Ported from impacket `examples/secretsdump.py` (`LSASecrets.__sha256`, `__decryptSecret`,
+  `__decryptLSA`) + `CryptoCommon.decryptAES`, and the `dpapi.DPAPI_SYSTEM` decode. The SECURITY-hive
+  `\Policy\Secrets\<name>\CurrVal` path, both schemes: modern Vista+ (`LSA_SECRET` + SHA-256
+  1000-round key derivation + AES-256-CBC → `LSA_SECRET_BLOB`) and legacy pre-Vista (`LSA_SECRET_XP`
+  + the stepped single-DES layer with 7-byte key advance). `DecodeDpapiSystem` splits the special
+  DPAPI_SYSTEM secret into the machine + user DPAPI master keys. Reuses `SamLocalCrypto.DecryptAesCbc`
+  + `NtlmCrypto` DES. Decrypt/parse-only, offline/lab-first (operates on hive-derived blobs you
+  already extracted, e.g. via the MS-RRP SaveKey path). Exposed as `lsa-secret-decrypt <bootkey-hex>
+  <encrypted-secret-hex> [legacy]` and `dpapi-system <bootkey-hex> <encrypted-secret-hex>`.
+  **Validation:** known-answer tests with vectors generated and cross-verified by stock impacket
+  v0.13.1 (crafted `LSA_SECRET` / `LSA_SECRET_XP` / `DPAPI_SYSTEM` blobs decrypt back to the baked
+  cleartext; the C# port reproduces them byte-for-byte). 474 tests pass.

@@ -3640,6 +3640,56 @@ switch (args[0])
         return 0;
     }
 
+    case "lsa-secret-decrypt":
+    {
+        // secretsdump.py SECURITY path (offline): decrypt a \Policy\Secrets LSA secret blob. The key
+        // is impacket's LSA key (the derived __LSAKey for a secret, or the SYSTEM-hive bootKey for the
+        // top-level PolEKList record); both share this byte path. Modern (Vista+) scheme is the default;
+        // pass "legacy" as the 3rd arg for the pre-Vista DES scheme. Inputs are hex extracted offline.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: lsa-secret-decrypt <bootkey-hex> <encrypted-secret-hex> [legacy]");
+            return 2;
+        }
+
+        byte[] lsaKey = Convert.FromHexString(args[1]);
+        byte[] lsaBlob = Convert.FromHexString(args[2]);
+        bool legacy = args.Length > 3 && args[3].Equals("legacy", StringComparison.OrdinalIgnoreCase);
+
+        byte[] secret = legacy
+            ? LsaSecretCrypto.DecryptLegacy(lsaKey, lsaBlob)
+            : LsaSecretCrypto.DecryptModern(lsaKey, lsaBlob);
+
+        Console.WriteLine($"lsa-secret-decrypt (secretsdump) {(legacy ? "legacy DES" : "modern AES")} scheme");
+        Console.WriteLine($"  secret (hex) : {Convert.ToHexString(secret).ToLowerInvariant()}");
+        Console.WriteLine($"  secret (utf16): {System.Text.Encoding.Unicode.GetString(secret)}");
+        return 0;
+    }
+
+    case "dpapi-system":
+    {
+        // Decode the special DPAPI_SYSTEM LSA secret (impacket dpapi.DPAPI_SYSTEM): after decrypting the
+        // DPAPI_SYSTEM \Policy\Secrets entry, split it into the machine + user DPAPI master keys. Pass
+        // the LSA key + the encrypted DPAPI_SYSTEM blob (modern scheme); offline, no network.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: dpapi-system <bootkey-hex> <encrypted-secret-hex>");
+            return 2;
+        }
+
+        byte[] sysKey = Convert.FromHexString(args[1]);
+        byte[] sysBlob = Convert.FromHexString(args[2]);
+
+        byte[] sysPlain = LsaSecretCrypto.DecryptModern(sysKey, sysBlob);
+        LsaSecretCrypto.DpapiSystemKeys sysKeys = LsaSecretCrypto.DecodeDpapiSystem(sysPlain);
+
+        Console.WriteLine("dpapi-system (DPAPI_SYSTEM LSA secret)");
+        Console.WriteLine($"  version    : {sysKeys.Version}");
+        Console.WriteLine($"  machineKey : {Convert.ToHexString(sysKeys.MachineKey).ToLowerInvariant()}");
+        Console.WriteLine($"  userKey    : {Convert.ToHexString(sysKeys.UserKey).ToLowerInvariant()}");
+        return 0;
+    }
+
     case "ticket-converter":
     {
         // ticketConverter.py: convert a .kirbi (KRB-CRED DER, mimikatz/Rubeus) to an MIT .ccache
