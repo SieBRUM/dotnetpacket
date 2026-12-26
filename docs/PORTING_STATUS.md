@@ -2605,3 +2605,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   is byte-identical with **no** heap-pad divergence; verified OpenEnum/GetLoggedOnCount = 20 zero bytes,
   GetEnumResult null-handle L1 + sample-handle L2, CloseEnum (null + sample), GetSessionInformationEx
   sid=1/sid=2 L1, and the two interface UUID/version/pipe identities. 577 tests pass.
+
+- **2026-12-26 — MS-EVEN legacy Event Log read/recon request builders (`Even` + `rpc-eventlog`).**
+  Ported the request side of impacket `even.py` — `hElfrOpenELW` (opnum 7), `hElfrOpenBELW` (9),
+  `hElfrNumberOfRecords` (4), `hElfrOldestRecordNumber` (5), `hElfrReadELW` (10). Interface UUID
+  `82273FDC-E32A-18C3-3F78-827929DC23EA` v0.0 over `\eventlog` (Windows-only — Samba does not implement
+  MS-EVEN). OpenELW/OpenBELW use the no-NUL counted `RPC_UNICODE_STRING` buffer; ReadELW defaults to
+  SEEK|FORWARDS (0x6), offset 0, MAX_BATCH_BUFF (0x7FFFF). New `Even` static class (request-side only;
+  the clear/backup/report write opnums deliberately not ported); new `rpc-eventlog` command walks
+  OpenELW -> NumberOfRecords -> OldestRecord -> ReadELW over IPC$ and hex-dumps replies (fixed response
+  layouts lifted inline with ByteReader). **Validation:** 7 KAT facts (`EvenTests`) vs stock impacket
+  0.13.1 `.getData()` — byte-identical for OpenELW ("Security"), OpenELW + RegModuleName ("System"),
+  OpenBELW ("C:\bkup.evt", 0xBF poison pad -> repo 0x00), and the three handle stubs, plus the
+  UUID/version/opnum/const checks; buffer ReferentIDs forced to the repo's sequential NdrWriter values
+  (0x00020000, 0x00020004), each documented. 584 tests pass.

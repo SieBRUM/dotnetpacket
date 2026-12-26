@@ -6193,6 +6193,73 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-eventlog":
+    {
+        // MS-EVEN legacy remote Event Log read/recon (impacket even.py hElfr* helpers):
+        // ElfrOpenELW -> ElfrNumberOfRecords -> ElfrOldestRecord -> ElfrReadELW over \eventlog.
+        // Request-side builders in DotNetPacket.Protocols.Dcerpc.Even; fixed response layouts are
+        // lifted inline with ByteReader. LAB-ONLY recon. Windows-only: Samba does not implement MS-EVEN.
+        Creds _c = Creds.ResolveOrExit(args, 1, "usage: rpc-eventlog <[domain/]user[:password]@host> [logname=Security] [port]");
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        string logName = args.Length > ci ? args[ci++] : "Security";
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe;
+        try
+        {
+            pipe = DcerpcPipe.Open(client, ipc.TreeId, Even.Interface.Pipe);
+            pipe.Bind(Even.Interface);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"[-] Could not reach the Event Log (\\{Even.Interface.Pipe}): {ex.Message}");
+            Console.Error.WriteLine("    This target does not expose MS-EVEN (expected on Samba); needs a Windows host.");
+            return 1;
+        }
+
+        Console.WriteLine($"MS-EVEN on {host}, log \"{logName}\":");
+
+        // ElfrOpenELW (opnum 7) -> IELF_HANDLE (20 bytes) + NTSTATUS (4)
+        byte[] openResp = pipe.Call(Even.OpnumOpenELW, Even.BuildOpenELW(logName));
+        var or = new ByteReader(openResp, ByteOrder.Little);
+        byte[] handle = or.ReadBytes(Even.HandleLength);
+        uint openStatus = or.ReadUInt32();
+        Console.WriteLine($"[>] ElfrOpenELW (opnum {Even.OpnumOpenELW}):  status 0x{openStatus:X8}");
+        Console.WriteLine(Hex.Dump(openResp));
+        if (openStatus != 0) { pipe.Close(); client.TreeDisconnect(ipc.TreeId); return 1; }
+
+        // ElfrNumberOfRecords (opnum 4) -> NumberOfRecords (4) + ErrorCode (4)
+        byte[] numResp = pipe.Call(Even.OpnumNumberOfRecords, Even.BuildNumberOfRecords(handle));
+        var nr = new ByteReader(numResp, ByteOrder.Little);
+        Console.WriteLine($"[>] ElfrNumberOfRecords (opnum {Even.OpnumNumberOfRecords}): {nr.ReadUInt32()} records (status 0x{nr.ReadUInt32():X8})");
+
+        // ElfrOldestRecord (opnum 5) -> OldestRecordNumber (4) + ErrorCode (4)
+        byte[] oldResp = pipe.Call(Even.OpnumOldestRecord, Even.BuildOldestRecordNumber(handle));
+        var od = new ByteReader(oldResp, ByteOrder.Little);
+        Console.WriteLine($"[>] ElfrOldestRecord (opnum {Even.OpnumOldestRecord}): oldest #{od.ReadUInt32()} (status 0x{od.ReadUInt32():X8})");
+
+        // ElfrReadELW (opnum 10): SEEK_READ|FORWARDS_READ, offset 0, MAX_BATCH_BUFF
+        byte[] readResp = pipe.Call(Even.OpnumReadELW, Even.BuildReadELW(handle));
+        Console.WriteLine($"[>] ElfrReadELW (opnum {Even.OpnumReadELW}) reply ({readResp.Length} bytes):");
+        Console.WriteLine(Hex.Dump(readResp));
+
+        pipe.Close();
+        client.TreeDisconnect(ipc.TreeId);
+        return 0;
+    }
+
     case "rpc-setpassword":
     {
         // net rpc password / smbpasswd (SAMR admin RESET): set an arbitrary new password on a target
