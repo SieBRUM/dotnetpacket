@@ -3690,6 +3690,33 @@ switch (args[0])
         return 0;
     }
 
+    case "dcc2-hash":
+    {
+        // Cached domain credential (MS-CACHE v2 / DCC2 / mscash2) compute, offline. Mirrors the
+        // verifier secretsdump.py decrypts out of the SECURITY hive, but computed forward from a
+        // username + password. DCC1 = MD4(NTHash(pwd) || lower(user) UTF-16LE);
+        // DCC2 = PBKDF2-HMAC-SHA1(DCC1, salt=lower(user) UTF-16LE, iterations, 16).
+        // No network, no credentials sent anywhere. Output is the hashcat mode 2100 / john line.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: dcc2-hash <username> <password> [iterations=10240]");
+            return 2;
+        }
+
+        string dccUser = args[1];
+        string dccPassword = args[2];
+        int dccIters = args.Length > 3 ? int.Parse(args[3]) : CachedCredential.DefaultIterations;
+
+        byte[] dcc1 = CachedCredential.ComputeDcc1(dccUser, dccPassword);
+        byte[] dcc2 = CachedCredential.ComputeDcc2FromDcc1(dcc1, dccUser, dccIters);
+
+        Console.WriteLine($"dcc2-hash (MS-CACHE v2 / mscash2) user {dccUser}, {dccIters} iterations");
+        Console.WriteLine($"  DCC1  : {Convert.ToHexString(dcc1).ToLowerInvariant()}");
+        Console.WriteLine($"  DCC2  : {Convert.ToHexString(dcc2).ToLowerInvariant()}");
+        Console.WriteLine($"  hash  : {CachedCredential.Format(dccUser, dcc2, dccIters)}");
+        return 0;
+    }
+
     case "ticket-converter":
     {
         // ticketConverter.py: convert a .kirbi (KRB-CRED DER, mimikatz/Rubeus) to an MIT .ccache

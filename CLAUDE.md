@@ -123,6 +123,7 @@ src/
     DpapiBlob.cs                   #   DPAPI blob decryption (offline; impacket dpapi.DPAPI_BLOB): parse + decrypt a DPAPI_BLOB with a master key (+ optional entropy) -> cleartext (AES-256+SHA-512 scheme; sign verify); decrypt-only
     DpapiCredential.cs             #   DPAPI Credential Manager file parse (offline; impacket dpapi.CredentialFile + CREDENTIAL_BLOB): unwrap the inner DPAPI_BLOB -> decrypt -> target/username/description/secret; parse-only
     LsaSecretCrypto.cs             #   secretsdump LSA-secrets decrypt (offline; SECURITY \Policy\Secrets): modern Vista+ (LSA_SECRET + SHA-256-1000 + AES-256-CBC -> LSA_SECRET_BLOB) + legacy pre-Vista (LSA_SECRET_XP + stepped DES) + DPAPI_SYSTEM decode (machine/user DPAPI keys); decrypt-only
+    CachedCredential.cs            #   cached domain creds (MS-CACHE v2 / DCC2 / mscash2): DCC1/DCC2 compute-from-password + $DCC2$ hashcat/john formatter + NL_RECORD parse (secretsdump); compute-only, offline
     SupplementalCredentials.cs     #   DCSync supplementalCredentials parse: USER_PROPERTIES -> Kerberos keys (aes256/aes128/des) + cleartext (MS-SAMR 2.2.10)
     PrefixTable.cs                 #   SCHEMA_PREFIX_TABLE + MakeAttid ATTRTYP<->OID conversion (MS-DRSR 5.16.4)
     IDcerpcTransport.cs            #   transport abstraction (ncacn_np vs ncacn_ip_tcp)
@@ -357,6 +358,7 @@ dotnet run --project src/DotNetPacket.Examples -- dpapi-blob <blob-file> <master
 dotnet run --project src/DotNetPacket.Examples -- dpapi-credential <credential-file> <masterkey-hex> [entropy-hex]   # dpapi.py credential mode (offline): decrypt a Credential Manager file -> target/username/secret
 dotnet run --project src/DotNetPacket.Examples -- lsa-secret-decrypt <bootkey-hex> <encrypted-secret-hex> [legacy]   # secretsdump LSA secret decrypt (offline; modern AES default, "legacy" = pre-Vista DES)
 dotnet run --project src/DotNetPacket.Examples -- dpapi-system <bootkey-hex> <encrypted-secret-hex>   # decode the DPAPI_SYSTEM LSA secret -> machine/user DPAPI keys (offline)
+dotnet run --project src/DotNetPacket.Examples -- dcc2-hash <username> <password> [iterations=10240]   # cached domain credential DCC2/mscash2 compute (offline): DCC1 -> DCC2 + $DCC2$ line
 dotnet run --project src/DotNetPacket.Examples -- describe-ticket <file.ccache|file.kirbi>   # describeTicket: parse + print a ccache/kirbi's credentials (offline)
 dotnet run --project src/DotNetPacket.Examples -- ticket-converter <input.kirbi|input.ccache> <output>   # ticketConverter: kirbi <-> ccache (offline)
 dotnet run --project src/DotNetPacket.Examples -- mssql-cbt <lab-host> [port]   # checkMSSQLStatus: TDS PRELOGIN encryption posture (channel-binding precondition)

@@ -2383,3 +2383,19 @@ captures here (what differs, why, and whether it is detection-relevant).
   **Validation:** known-answer tests with vectors generated and cross-verified by stock impacket
   v0.13.1 (crafted `LSA_SECRET` / `LSA_SECRET_XP` / `DPAPI_SYSTEM` blobs decrypt back to the baked
   cleartext; the C# port reproduces them byte-for-byte). 474 tests pass.
+
+- **2026-12-26 — Cached domain credentials (MS-CACHE v2 / DCC2 / mscash2) (`CachedCredential` + `dcc2-hash`).**
+  Ported the cached-credential verifier from impacket `examples/secretsdump.py`
+  (`LSASecrets.dumpCachedHashes` + its `NL_RECORD` structure). impacket's secretsdump only
+  *decrypts* the stored verifier out of the SECURITY hive; this adds the forward
+  compute-from-password path — DCC1 = `MD4( NTHash(pwd) || lower(user) UTF-16LE )`,
+  DCC2 = `PBKDF2-HMAC-SHA1(DCC1, salt = lower(user) UTF-16LE, iterations, dkLen 16)` — plus the
+  `$DCC2$<iters>#<user>#<hex>` hashcat (mode 2100) / john formatter (secretsdump's exact format
+  string), the `NL$IterationCount` registry-override rule, and an `NL_RECORD` field parser.
+  Compute/parse-only, offline. Exposed as `dcc2-hash <username> <password> [iterations=10240]`.
+  **Validation:** known-answer tests against the canonical public hashcat mode-2100 vector
+  (`tom`/`hashcat` → `e4e938d12fe5974dc42a90120bd9c90f`) plus impacket-MD4/hashlib-PBKDF2 lab
+  vectors (default 10240 and 1024 iterations) and an impacket-packed `NL_RECORD` blob; the
+  lower-cased-salt / case-preserving-display behaviour is covered. NL_RECORD *body* decrypt (the
+  LSA `NL$KM` key) is deliberately out of scope — compute + format is the ported capability.
+  479 tests pass.
