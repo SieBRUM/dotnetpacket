@@ -2498,3 +2498,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   KAT against stock impacket 0.13.1 — PAC_CREDENTIAL_INFO buffers built and encrypted by impacket at
   key usage 16 for etypes 18/23/17, each decrypting in C# to the exact known NT hash (5 facts). 531
   tests pass.
+
+- **2026-12-26 — Cached-credential NL$KM decrypt (`CachedCredentialDecrypt` + `dcc2-decrypt`).**
+  Ported secretsdump's `dumpCachedHashes` / `__decryptHash` NL$KM path: given the decrypted NL$KM
+  LSA secret and an encrypted `NL_RECORD` (`SECURITY\Cache\NL$n`), decrypt the record and recover the
+  DCC2/mscash2 verifier, username, NetBIOS domain, DNS domain and the `$DCC2$` hashcat (mode 2100)
+  line. Modern (Vista+) = AES-128-CBC keyed by NL$KM[16:32] with the record's IV; legacy =
+  RC4(HMAC-MD5(NL$KM, IV)) — the caller picks the scheme (a hive property, not in the record), as
+  secretsdump's `__vistaStyle` does. Reuses `CachedCredential.ParseNlRecord`/`Format` and
+  `SamLocalCrypto.DecryptAesCbc`; this completes the offline cached-creds path (the existing
+  `CachedCredential` only *computed* a DCC2 forward from a password). Decrypt-only, offline. New
+  `dcc2-decrypt <nlkm-hex> <nl-record-hex> [iterations] [legacy]` command. **Validation:** KAT for
+  both AES and RC4 paths against `NL_RECORD` blobs synthesized by stock impacket 0.13.1 (impacket's
+  own `NL_RECORD` + `encryptAES`/`RC4(HMAC-MD5)`, round-tripped through impacket's own decrypt before
+  baking), recovering the canonical hashcat verifier and all name fields (4 facts). 535 tests pass.

@@ -4011,6 +4011,36 @@ switch (args[0])
         return 0;
     }
 
+    case "dcc2-decrypt":
+    {
+        // secretsdump dumpCachedHashes (NL$KM decrypt path), offline. Given the decrypted NL$KM
+        // LSA secret and an encrypted NL_RECORD (SECURITY\Cache\NL$n), decrypt the record and
+        // recover the DCC2/mscash2 hash + username/domain/DNS domain + $DCC2$ line. Modern
+        // (Vista+) = AES-128-CBC(NL$KM[16:32], record IV); legacy = RC4(HMAC-MD5(NL$KM, IV)).
+        // Decrypt-only, offline, no network. Pass "legacy" to force the pre-Vista RC4 scheme.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: dcc2-decrypt <nlkm-hex> <nl-record-hex> [iterations=10240] [legacy]");
+            return 2;
+        }
+
+        byte[] dcNlkm = Convert.FromHexString(args[1]);
+        byte[] dcRecord = Convert.FromHexString(args[2]);
+        int dcIters = args.Length > 3 && int.TryParse(args[3], out int it) ? it : CachedCredential.DefaultIterations;
+        bool dcLegacy = Array.Exists(args, a => string.Equals(a, "legacy", StringComparison.OrdinalIgnoreCase));
+
+        CachedCredentialDecrypt.CachedEntry dcEntry =
+            CachedCredentialDecrypt.Decrypt(dcNlkm, dcRecord, dcIters, dcLegacy);
+
+        Console.WriteLine($"dcc2-decrypt (MS-CACHE v2 / NL$KM) {(dcLegacy ? "legacy RC4" : "AES")} path, {dcEntry.Iterations} iterations");
+        Console.WriteLine($"  username  : {dcEntry.Username}");
+        Console.WriteLine($"  domain    : {dcEntry.DomainName}");
+        Console.WriteLine($"  dnsDomain : {dcEntry.DnsDomainName}");
+        Console.WriteLine($"  DCC2      : {dcEntry.HashHex}");
+        Console.WriteLine($"  hash      : {dcEntry.Dcc2Line}");
+        return 0;
+    }
+
     case "ntlmv1-hash":
     {
         // NetNTLMv1 response + $NETNTLMv1$ hashcat/john line (hashcat mode 5500), offline.
