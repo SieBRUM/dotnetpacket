@@ -5954,6 +5954,54 @@ switch (args[0])
         return 0;
     }
 
+    case "rpc-schtasks-list":
+    {
+        // MS-TSCH read/recon over \atsvc: SchRpcEnumFolders (6) / SchRpcEnumTasks (7) under a
+        // folder. Port of impacket hSchRpcEnumFolders/hSchRpcEnumTasks (request side; response
+        // PTASK_NAMES_ARRAY structs not yet ported, so raw reply stubs are hex-dumped). The read
+        // cousin of atexec. LAB-ONLY recon. Windows-only: Samba does not implement MS-TSCH.
+        string _u = $"usage: {args[0]} <[domain/]user[:password]@host> [folder=\\] [port]";
+        Creds _c = Creds.ResolveOrExit(args, 1, _u);
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        int ci = _c.NextIndex;
+        string folder = args.Length > ci ? args[ci++] : "\\";
+        int port = args.Length > ci ? int.Parse(args[ci]) : 445;
+
+        using var client = new Smb2Client();
+        client.Connect(host, port);
+        client.Negotiate();
+        Smb2LoginResult login = client.Login(domain, user, password);
+        if (!login.Authenticated)
+        {
+            Console.Error.WriteLine($"Login failed: {NtStatus.Describe(login.Round2Status)}");
+            return 1;
+        }
+
+        Smb2TreeConnectResult ipc = client.TreeConnect($@"\\{host}\IPC$");
+        DcerpcPipe pipe;
+        try
+        {
+            pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Tsch.Pipe);
+            pipe.Bind(DcerpcInterface.Tsch);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"[-] Could not reach the Task Scheduler (\\{DcerpcInterface.Tsch.Pipe}): {ex.Message}");
+            Console.Error.WriteLine("    This target does not expose MS-TSCH (expected on Samba); needs a Windows host.");
+            return 1;
+        }
+
+        Console.WriteLine($"schtasks-list on {host}: enumerating under {folder}");
+        byte[] foldersReq = TschEnum.EncodeEnumFolders(folder);
+        Console.WriteLine($"[>] SchRpcEnumFolders (opnum 6) request:\n{Hex.Dump(foldersReq)}");
+        Console.WriteLine($"[<] response:\n{Hex.Dump(pipe.Call(6, foldersReq))}");
+
+        byte[] tasksReq = TschEnum.EncodeEnumTasks(folder);
+        Console.WriteLine($"[>] SchRpcEnumTasks (opnum 7) request:\n{Hex.Dump(tasksReq)}");
+        Console.WriteLine($"[<] response:\n{Hex.Dump(pipe.Call(7, tasksReq))}");
+        return 0;
+    }
+
     case "rpc-setpassword":
     {
         // net rpc password / smbpasswd (SAMR admin RESET): set an arbitrary new password on a target

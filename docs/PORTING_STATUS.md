@@ -2524,3 +2524,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   DeleteService, StartServiceW (no args), StartServiceW (one arg), and a referent-position fact;
   the one randomized referent id is forced to this repo's sequential `NdrWriter` value (the
   documented, protocol-irrelevant divergence), every other byte is impacket's verbatim. 540 tests pass.
+
+- **2026-12-26 — MS-TSCH task-enumeration (read/recon) request builders (`TschEnum` + `rpc-schtasks-list`).**
+  Ported the request side of impacket `tsch.hSchRpcEnumFolders` (opnum 6), `hSchRpcEnumTasks` (opnum 7)
+  and `hSchRpcRetrieveTask` (opnum 2) — the scheduled-task enumeration path, the read cousin of the
+  existing atexec. New `TschEnum` static class builds each request body with `NdrWriter`; opnums read
+  verbatim from impacket's struct `opnum` attributes. The `lpcwszLanguagesBuffer='\x00'` default is
+  marshalled verbatim (not via `checkNullString`, so no extra NUL). New `rpc-schtasks-list` command
+  drives a live enum over `\atsvc` and hex-dumps the raw replies (response PTASK_NAMES_ARRAY structs
+  not yet ported); Windows-only on the wire (Samba does not implement MS-TSCH). **Validation:** 6 KAT
+  facts (`TschEnumTests`) bake stock impacket 0.13.1 `.getData()` hex for paths "\\" and
+  "\\DotNetPacketLab" — root cases byte-identical, lab-path + RetrieveTask cases byte-identical modulo
+  the repo-wide documented NDR pad divergence (zero-fill vs impacket's 0xAB/0xBF heap fill). 546 tests pass.

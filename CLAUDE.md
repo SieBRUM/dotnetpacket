@@ -114,6 +114,7 @@ src/
     SmbExecCommand.cs              #   smbexec: service binPath builder — same behaviour as impacket, deliberately divergent string tokens (see WIRE_DIFF)
     Winreg.cs                      #   winreg remote registry (MS-RRP): OpenHKLM/GetVersion/OpenKey/QueryValue/EnumValue/EnumKey/QueryInfoKey (key metadata)/Close + write/save: CreateKey/SetValue/DeleteKey/DeleteValue/SaveKey (reg.py; SaveKey = secretsdump hive-grab)
     Tsch.cs                        #   Task Scheduler (MS-TSCH) SchRpcRegisterTask/Run/Delete/GetLastRunInfo + atexec task XML (same behaviour as impacket, deliberately divergent IOC constants; see WIRE_DIFF) (Windows-only)
+    TschEnum.cs                    #   Task Scheduler (MS-TSCH) read/recon request builders: SchRpcEnumFolders (opnum 6) + SchRpcEnumTasks (7) + SchRpcRetrieveTask (2) — scheduled-task enumeration (the read cousin of atexec); request-side only, faithful to impacket (Windows-only)
     Nrpc.cs                        #   netlogon (MS-NRPC) DsrGetDcNameEx (opnum 27) + DsrGetDcNameEx2 (opnum 34, account-aware) DC-locator (nltest-style domain recon)
     Mgmt.cs                        #   rpc_mgmt inq_if_ids (rpcdump: enumerate registered interfaces)
     Epm.cs                         #   endpoint mapper ept_map (resolve an interface to its TCP port)
@@ -327,6 +328,7 @@ dotnet run --project src/DotNetPacket.Examples -- rpc-dump <target>
 dotnet run --project src/DotNetPacket.Examples -- rpc-addcomputer <target> <computer-name> [port]   # addcomputer (SAMR): create+delete a machine account (lab)
 dotnet run --project src/DotNetPacket.Examples -- rpc-setpassword <target> <target-user> <new-password> [port]   # net rpc password/smbpasswd (SAMR admin RESET): SamrSetInformationUser2 UserInternal4InformationNew (lab, write)
 dotnet run --project src/DotNetPacket.Examples -- atexec <target> <command> [port]   # atexec: Task Scheduler command exec (MS-TSCH, Windows-only)
+dotnet run --project src/DotNetPacket.Examples -- rpc-schtasks-list <target> [folder=\] [port]   # MS-TSCH task enumeration: SchRpcEnumFolders/EnumTasks recon over \atsvc (lab, Windows-only)
 dotnet run --project src/DotNetPacket.Examples -- rpc-changepw <target> <newpassword> [port]   # changepasswd (SAMR): change your own password
 dotnet run --project src/DotNetPacket.Examples -- rpc-changepw-hash <target> <target-user> <old-nthash-hex> <new-password> [port]   # changepasswd hash path (SAMR SamrChangePasswordUser): pass-the-hash password change (lab, write; Samba NOT_IMPLEMENTED)
 dotnet run --project src/DotNetPacket.Examples -- smb-ntlminfo <lab-host> [port]   # DumpNTLMInfo: host/OS/DNS names from the NTLM handshake (no creds)
