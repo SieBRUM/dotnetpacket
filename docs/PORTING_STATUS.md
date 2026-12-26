@@ -2536,3 +2536,17 @@ captures here (what differs, why, and whether it is detection-relevant).
   facts (`TschEnumTests`) bake stock impacket 0.13.1 `.getData()` hex for paths "\\" and
   "\\DotNetPacketLab" — root cases byte-identical, lab-path + RetrieveTask cases byte-identical modulo
   the repo-wide documented NDR pad divergence (zero-fill vs impacket's 0xAB/0xBF heap fill). 546 tests pass.
+
+- **2026-12-26 — TDS windows-auth / integrated NTLM login (`TdsNtlmLogin` + `mssql-winlogin`).**
+  Ported the `useWindowsAuth=True` branch of impacket `tds.MSSQL.login`. New `TdsNtlmLogin` builds the
+  LOGIN7 for the integrated path (INTEGRATED_SECURITY_ON, empty UserName/Password, SSPI = NTLMSSP
+  NEGOTIATE/Type 1), extracts the NTLMSSP CHALLENGE/Type 2 from the server's `TDS_SSPI_TOKEN` (0xED)
+  reply, and frames the `TDS_SSPI` AUTHENTICATE/Type 3 body. LOGIN7 framing is delegated to the existing
+  `TdsLogin7` (TDS 7.4, stable ClientId — the documented realism divergences); the NTLMSSP tokens come
+  from `NtlmClient` (MSSQLSvc SPN) at the call site, so the TDS layer keeps no assembly dependency on
+  NTLM (mirrors how impacket's `login()` orchestrates `ntlm.getNTLMSSPType1/Type3`). New `mssql-winlogin`
+  command drives the full three-leg exchange; cleartext path (TLS login SQL-target-pending). **Validation:**
+  6 KAT facts — windows-auth LOGIN7 byte-identical to stock impacket 0.13.1 `tds.TDS_LOGIN.getData()`
+  with a pinned deterministic Type 1; INTEGRATED_SECURITY_ON set with zero-length user/pass offset-table
+  entries; `TDS_SSPI_TOKEN` header stripped on challenge extraction; and (with `NtlmClient`) a valid
+  NTLMSSP AUTHENTICATE emitted. 552 tests pass.

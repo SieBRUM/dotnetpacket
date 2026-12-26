@@ -216,6 +216,7 @@ src/
   DotNetPacket.Protocols.Tds/         # TDS (MS-TDS): SQL Server pre-login + login
     TdsPreLogin.cs                 #   PRELOGIN option table build/parse (checkMSSQLStatus encryption posture) + token/version consts
     TdsLogin7.cs                   #   LOGIN7 (mssqlclient login): offset/length table + password obfuscation; realistic divergences (TDS 7.4 not 7.1, stable non-01:02:03:04:05:06 ClientId; see WIRE_DIFF)
+    TdsNtlmLogin.cs                #   TDS windows-auth (mssqlclient -windows-auth): LOGIN7 w/ NTLMSSP NEGOTIATE in SSPI + INTEGRATED_SECURITY_ON, TDS_SSPI_TOKEN challenge extract + Type-3 framing (impacket tds.MSSQL.login useWindowsAuth=True; NtlmClient reused at call site)
     TdsOptionFlags2.cs             #   LOGIN7 OptionFlags2 bits (INIT_LANG_FATAL/ODBC_ON/INTEGRATED_SECURITY_ON)
     TdsReply.cs                    #   LOGIN response token walk: LOGINACK (success) + ERROR/INFO messages (parseReply)
     TdsSqlBatch.cs                 #   SQL_BATCH body: ALL_HEADERS transaction descriptor + UTF-16LE SQL (impacket omits ALL_HEADERS on 7.x; see WIRE_DIFF)
@@ -388,6 +389,7 @@ dotnet run --project src/DotNetPacket.Examples -- ticket-converter <input.kirbi|
 dotnet run --project src/DotNetPacket.Examples -- mssql-cbt <lab-host> [port]   # checkMSSQLStatus: TDS PRELOGIN encryption posture (channel-binding precondition)
 dotnet run --project src/DotNetPacket.Examples -- mssql-login <[domain/]user[:password]@host> [database=master] [port=1433]   # mssqlclient: PRELOGIN -> TDS7 LOGIN7 (SQL auth) -> LOGINACK/ERROR; cleartext path (TLS login SQL-target-pending)
 dotnet run --project src/DotNetPacket.Examples -- mssql-query <[domain/]user[:password]@host> <sql> [database=master] [port=1433]   # mssqlclient: login + SQL_BATCH (ALL_HEADERS transaction descriptor like a real client); row decode SQL-target-pending
+dotnet run --project src/DotNetPacket.Examples -- mssql-winlogin <[domain/]user[:password]@host> [database=master] [port=1433]   # mssqlclient -windows-auth: TDS integrated NTLM login (LOGIN7 NEGOTIATE in SSPI -> TDS_SSPI CHALLENGE -> AUTHENTICATE); cleartext path (TLS SQL-target-pending)
 dotnet run --project src/DotNetPacket.Examples -- dacledit <read|write|remove|backup|restore> <target> <target> [principal] [rights] [ace-type] [file]   # dacledit: read/edit an object's DACL (lab)
 dotnet run --project src/DotNetPacket.Examples -- owneredit <read|write> <target> <target> [new-owner]   # owneredit: read/set an object's owner (lab)
 dotnet run --project src/DotNetPacket.Examples -- rbcd <read|write|remove|flush> <target> <delegate-to> [delegate-from]   # rbcd: msDS-AllowedToActOnBehalfOfOtherIdentity (lab)

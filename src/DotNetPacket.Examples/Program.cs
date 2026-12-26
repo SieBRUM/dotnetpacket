@@ -4293,6 +4293,54 @@ switch (args[0])
         }
     }
 
+    case "mssql-winlogin":
+    {
+        // mssqlclient -windows-auth: impacket tds.MSSQL.login(useWindowsAuth=True). LOGIN7 carries an
+        // NTLMSSP NEGOTIATE in SSPI + INTEGRATED_SECURITY_ON; server replies with a TDS_SSPI_TOKEN
+        // (0xED) CHALLENGE; client sends a TDS_SSPI AUTHENTICATE (Type 3). Cleartext path (TLS login
+        // SQL-target-pending). Observable: both NTLM legs go on the wire for capture/diffing.
+        Creds _c = Creds.ResolveOrExit(args, 1, $"usage: {args[0]} <[domain/]user[:password]@host> [database=master] [port=1433]");
+        string host = _c.Host, user = _c.User, password = _c.PasswordOrEmpty, domain = _c.DomainOrEmpty;
+        string database = args.Length > _c.NextIndex ? args[_c.NextIndex] : "master";
+        int port = args.Length > _c.NextIndex + 1 ? int.Parse(args[_c.NextIndex + 1]) : 1433;
+
+        var ntlm = new NtlmClient { TargetSpnService = TdsNtlmLogin.MssqlSpnService };
+        byte[] type1 = ntlm.CreateNegotiate();
+        TdsLogin7 login = TdsNtlmLogin.BuildLogin7(Environment.MachineName, ".Net SqlClient Data Provider", host, database, type1);
+        login.ClientPid = (uint)Environment.ProcessId;
+
+        try
+        {
+            using TdsClient tds = TdsClient.Connect(host, port);
+            Console.WriteLine($"Connected to {host}:{port} (TDS).");
+            TdsPreLoginResponse pre = tds.PreLogin((uint)Environment.ProcessId);
+            Console.WriteLine($"PRELOGIN response: ENCRYPTION = {TdsConstants.DescribeEncryption(pre.Encryption)}");
+
+            Console.WriteLine($"Sending LOGIN7 (integrated/NTLM, {login.Build().Length} bytes).");
+            tds.SendPacket(TdsConstants.Login7, login.Build());
+            byte[] sspiReply = tds.ReceivePacket();          // server SSPI CHALLENGE (TDS_SSPI_TOKEN 0xED)
+
+            byte[] type3 = TdsNtlmLogin.BuildSspiAuthenticate(sspiReply,
+                ch => ntlm.CreateAuthenticate(ch, domain, user, password).Message);
+            Console.WriteLine($"Sending TDS_SSPI AUTHENTICATE ({type3.Length} bytes).");
+            tds.SendPacket(TdsConstants.Sspi, type3);
+
+            TdsReply reply = TdsReply.Parse(tds.ReceivePacket());
+            if (reply.Success) Console.WriteLine("LOGINACK: windows-auth login succeeded.");
+            else if (reply.FirstError is { } err) Console.WriteLine($"Login failed: {err}");
+            else Console.WriteLine("No LOGINACK and no ERROR token parsed.");
+            foreach (TdsMessageToken m in reply.Messages)
+                Console.WriteLine($"  [{(m.IsError ? "ERROR" : "INFO")}] {m.Number} (class {m.Class}): {m.Message}");
+            return reply.Success ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or TimeoutException or EndOfStreamException or IOException or AggregateException)
+        {
+            string msg = ex is AggregateException agg ? agg.InnerException?.Message ?? ex.Message : ex.Message;
+            Console.Error.WriteLine($"Could not complete a Windows-auth SQL login on {host}:{port} ({msg}).");
+            return 1;
+        }
+    }
+
     case "mssql-query":
     {
         // mssqlclient.py: after login, run a T-SQL statement via SQL_BATCH (packet type 1). Cleartext
