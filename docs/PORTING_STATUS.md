@@ -2426,3 +2426,15 @@ captures here (what differs, why, and whether it is detection-relevant).
   and two-entry CREDHIST files with impacket's own classes + key derivation, confirmed to parse +
   chain-decrypt through stock impacket 0.13.1; the C# port reproduces every field, the recovered
   hashes and the canonical SID. 494 tests pass.
+
+- **2026-12-26 — DPAPI *system* (machine) masterkey decryption (`DpapiSystemMasterkey` + `dpapi-systemmasterkey`).**
+  Ported impacket `dpapi.py` / `examples/dpapi.py` MASTERKEY no-SID path: given a system (machine)
+  masterkey file and one of the 20-byte keys from the `DPAPI_SYSTEM` LSA secret (recovered via
+  `lsa-secret-decrypt`/`dpapi-system`), decrypt it to the 64-byte master key. The DPAPI_SYSTEM key is
+  used directly as the pre-key (no SID+password derivation), so the class is orchestration over
+  `DpapiCrypto.ExtractMasterKeyBlob` + `DecryptMasterKey`; `DecryptWithSystemKeys` mirrors impacket's
+  user-then-machine try order. Decrypt-only, offline. Exposed as
+  `dpapi-systemmasterkey <masterkey-file> <machine-or-user-key-hex>`. **Validation:** a crafted
+  CALG_HMAC/CALG_AES_256 system masterkey file built with impacket's own primitives and confirmed to
+  decrypt under stock impacket 0.13.1 `MasterKey.decrypt(machineKey)` to a known 64-byte master key;
+  the C# port reproduces it byte-for-byte (5 facts). 499 tests pass.

@@ -3577,6 +3577,34 @@ switch (args[0])
         return 0;
     }
 
+    case "dpapi-systemmasterkey":
+    {
+        // dpapi.py masterkey mode, SYSTEM path (offline): decrypt a *system* (machine) DPAPI
+        // masterkey file with a DPAPI_SYSTEM machine/user key (20-byte hex, from the DPAPI_SYSTEM
+        // LSA secret via lsa-secret-decrypt/dpapi-system). The key is used directly as the pre-key
+        // (no SID+password derivation), exactly as impacket's no-SID system path. No network.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: dpapi-systemmasterkey <masterkey-file> <machine-or-user-key-hex>");
+            return 2;
+        }
+
+        byte[] sysMkFile = File.ReadAllBytes(args[1]);
+        byte[] sysMkKey = Convert.FromHexString(args[2]);
+
+        Console.WriteLine($"dpapi-systemmasterkey (offline) {args[1]}");
+        byte[]? sysMasterKey = DpapiSystemMasterkey.Decrypt(sysMkFile, sysMkKey);
+        if (sysMasterKey is null)
+        {
+            Console.Error.WriteLine("  decrypt failed: the key did not pass the HMAC check (wrong DPAPI_SYSTEM key?)");
+            return 1;
+        }
+
+        Console.WriteLine($"  dpapi_system key : {Convert.ToHexString(sysMkKey).ToLowerInvariant()}");
+        Console.WriteLine($"  master key       : {Convert.ToHexString(sysMasterKey).ToLowerInvariant()}");
+        return 0;
+    }
+
     case "dpapi-blob":
     {
         // dpapi.py blob decrypt (offline): decrypt a raw DPAPI_BLOB file with a 64-byte master key
