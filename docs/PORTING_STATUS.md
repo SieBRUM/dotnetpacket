@@ -2399,3 +2399,16 @@ captures here (what differs, why, and whether it is detection-relevant).
   lower-cased-salt / case-preserving-display behaviour is covered. NL_RECORD *body* decrypt (the
   LSA `NL$KM` key) is deliberately out of scope — compute + format is the ported capability.
   479 tests pass.
+
+- **2026-12-26 — DPAPI Vault (`DpapiVault` + `dpapi-vpol` / `dpapi-vcrd`).**
+  Ported impacket `dpapi.py` Vault parsing/decryption (decrypt/parse-only, offline). `DecryptVpol`
+  parses a `VAULT_VPOL` policy, decrypts its embedded DPAPI_BLOB with a 64-byte master key (reuses
+  `DpapiBlob`), and parses `VAULT_VPOL_KEYS` + `BCRYPT_KEY_WRAP`/`BCRYPT_KEY_DATA_BLOB_HEADER` (both
+  the small KDBM and modern KSSM forms) to recover the AES-128 and AES-256 vault keys. `ParseVcrd` +
+  `DecryptAttribute` parse a `VAULT_VCRD` credential-resource file and AES-CBC-decrypt its attributes
+  with those keys (attribute IV or zero IV, no PKCS7 unpad — byte-identical to impacket's
+  `cipher.decrypt(attribute['Data'])`). Exposed as `dpapi-vpol <vpol-file> <masterkey-hex>` and
+  `dpapi-vcrd <vcrd-file> <aes128-hex> <aes256-hex>`. **Validation:** known-answer tests on
+  VAULT_VPOL/VAULT_VCRD artifacts synthesized with impacket 0.13.1's own primitives and confirmed to
+  decrypt via both the impacket API and the stock `dpapi.py vault` CLI to the same vault keys and
+  cleartext; the C# port reproduces them byte-for-byte. 487 tests pass.

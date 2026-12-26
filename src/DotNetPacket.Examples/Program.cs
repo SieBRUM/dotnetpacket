@@ -3640,6 +3640,75 @@ switch (args[0])
         return 0;
     }
 
+    case "dpapi-vpol":
+    {
+        // dpapi.py vpol mode (offline): parse a VAULT_VPOL policy file, decrypt its embedded
+        // DPAPI_BLOB with a 64-byte master key (from dpapi-masterkey), and print the recovered
+        // AES-128 / AES-256 vault keys (used to decrypt VAULT_VCRD files). No network.
+        if (args.Length < 3)
+        {
+            Console.Error.WriteLine("usage: dpapi-vpol <vpol-file> <masterkey-hex>");
+            return 2;
+        }
+
+        byte[] vpol = File.ReadAllBytes(args[1]);
+        byte[] vpolMk = Convert.FromHexString(args[2]);
+
+        Console.WriteLine($"dpapi-vpol (offline) {args[1]}");
+        DpapiVault.VaultKeys vkeys;
+        try
+        {
+            vkeys = DpapiVault.DecryptVpol(vpol, vpolMk);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"  decrypt failed: {ex.Message}");
+            return 1;
+        }
+
+        Console.WriteLine($"  AES-128 vault key : {Convert.ToHexString(vkeys.Aes128).ToLowerInvariant()}");
+        Console.WriteLine($"  AES-256 vault key : {Convert.ToHexString(vkeys.Aes256).ToLowerInvariant()}");
+        return 0;
+    }
+
+    case "dpapi-vcrd":
+    {
+        // dpapi.py vcrd mode (offline): parse a VAULT_VCRD credential-resource file and AES-CBC
+        // decrypt its attributes using the vault keys recovered from the matching VAULT_VPOL
+        // (dpapi-vpol). Each encrypted attribute is tried against both supplied keys. No network.
+        if (args.Length < 4)
+        {
+            Console.Error.WriteLine("usage: dpapi-vcrd <vcrd-file> <aes128-hex> <aes256-hex>");
+            return 2;
+        }
+
+        byte[] vcrdFile = File.ReadAllBytes(args[1]);
+        byte[] vcrdAes128 = Convert.FromHexString(args[2]);
+        byte[] vcrdAes256 = Convert.FromHexString(args[3]);
+
+        DpapiVault.Vcrd vcrd = DpapiVault.ParseVcrd(vcrdFile);
+        Console.WriteLine($"dpapi-vcrd (offline) {args[1]}");
+        Console.WriteLine($"  FriendlyName : {vcrd.FriendlyName}");
+        Console.WriteLine($"  Attributes   : {vcrd.Attributes.Count}");
+
+        foreach (DpapiVault.VaultAttribute attr in vcrd.Attributes)
+        {
+            if (!attr.Extended || attr.RawLength <= 28 || attr.Data.Length == 0) continue;
+            foreach ((string label, byte[] key) in new[] { ("aes128", vcrdAes128), ("aes256", vcrdAes256) })
+            {
+                if (attr.Data.Length % 16 != 0) continue;
+                byte[] clear;
+                try { clear = DpapiVault.DecryptAttribute(attr, key); }
+                catch { continue; }
+                Console.WriteLine($"  [attr {attr.Id}] via {label}  ({clear.Length} bytes)");
+                Console.WriteLine($"    hex   : {Convert.ToHexString(clear).ToLowerInvariant()}");
+                bool printable = Array.TrueForAll(clear, c => c == 9 || c == 10 || c == 13 || (c >= 0x20 && c < 0x7f));
+                if (printable) Console.WriteLine($"    ascii : {System.Text.Encoding.ASCII.GetString(clear)}");
+            }
+        }
+        return 0;
+    }
+
     case "lsa-secret-decrypt":
     {
         // secretsdump.py SECURITY path (offline): decrypt a \Policy\Secrets LSA secret blob. The key
