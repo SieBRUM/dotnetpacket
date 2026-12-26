@@ -2438,3 +2438,14 @@ captures here (what differs, why, and whether it is detection-relevant).
   CALG_HMAC/CALG_AES_256 system masterkey file built with impacket's own primitives and confirmed to
   decrypt under stock impacket 0.13.1 `MasterKey.decrypt(machineKey)` to a known 64-byte master key;
   the C# port reproduces it byte-for-byte (5 facts). 499 tests pass.
+
+- **2026-12-26 — MIT keytab read/write (`Keytab` + `keytab-list`).**
+  Ported impacket `krb5.keytab` (MIT keytab v2, magic `0x0502`): `Keytab` / `KeytabEntry` /
+  `KeytabPrincipal` / `KeyBlock` / `KeytabCountedOctetString` — big-endian, with the signed-size
+  per-entry "hole" convention (negative size = deleted slot), 16-bit counted octet strings, and the
+  optional trailing `uint32` kvno. Reads into typed fields (principal + realm + name-type, timestamp,
+  enctype KeyBlock, kvno) and re-serializes byte-for-byte, interoperating with the MIT/impacket `-k`
+  keytab toolchain. Lives in the Krb5 project beside `CCache.cs`. Parse/serialize-only. Exposed as
+  `keytab-list <keytab-file>`. **Validation:** a known-answer test on a keytab built by stock impacket
+  0.13.1's own classes (AES256 + RC4 entries for `host/lab.example$@LAB.LOCAL`); the C# port parses
+  every field and re-serializes to identical bytes. 502 tests pass.

@@ -3500,6 +3500,37 @@ switch (args[0])
         return 0;
     }
 
+    case "keytab-list":
+    {
+        // keytab (impacket krb5.keytab): parse a MIT keytab v2 file and print its entries —
+        // principal, name-type, enctype, kvno, timestamp and key length. Offline, no network.
+        if (args.Length < 2)
+        {
+            Console.Error.WriteLine("usage: keytab-list <keytab-file>");
+            return 2;
+        }
+
+        byte[] ktData = File.ReadAllBytes(args[1]);
+        Keytab kt = Keytab.Parse(ktData);
+        Console.WriteLine($"{args[1]}: MIT keytab v2 (0x{Keytab.FileFormatVersion:X4}), {kt.Entries.Count} entry/entries");
+        int ktn = 0;
+        foreach (KeytabEntry e in kt.Entries)
+        {
+            if (e.Deleted)
+            {
+                Console.WriteLine($"[{ktn++}] [DELETED]");
+                continue;
+            }
+
+            Console.WriteLine($"[{ktn++}] {e.Principal.PrettyPrint()}  (name-type {e.Principal.NameType})");
+            Console.WriteLine($"      enctype : {e.KeyBlock.KeyType} ({e.KeyBlock.PrettyKeyType()}), key {e.KeyBlock.KeyValue.Length} bytes");
+            Console.WriteLine($"      kvno    : {e.Kvno}   timestamp: {e.TimestampUtc:yyyy-MM-dd HH:mm:ss}Z");
+            Console.WriteLine($"      key     : {BytesToHex(e.KeyBlock.KeyValue)}");
+        }
+
+        return 0;
+    }
+
     case "sam-decrypt":
     {
         // secretsdump.py LOCAL SAM path (offline): given the SYSTEM-hive bootKey, the SAM domain F

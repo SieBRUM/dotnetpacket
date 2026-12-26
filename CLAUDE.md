@@ -181,6 +181,7 @@ src/
     KerbTgsRoast.cs                #   $krb5tgs$ hashcat formatter
     KerberosTcpClient.cs           #   Kerberos-over-TCP (length-prefixed, port 88)
     CCache.cs                      #   MIT ccache v4 read/write (KRB5CCNAME ticket store): -k consumes one, kerb-tgt/get-st save one (impacket-interop)
+    Keytab.cs                      #   MIT keytab v2 read/write (0x0502; principal + enctype KeyBlock + kvno; signed-size "hole" + optional trailing vno): parse/serialize-only key material (impacket krb5.keytab)
     KerberosGss.cs                 #   GSS-API Kerberos AP-REQ token (getKerberosType1): the -k SMB auth mechToken (RC4 + AES); DcerpcGssFlags adds DCE_STYLE
     KerberosDcerpcSecurity.cs      #   GSS per-message Wrap/Unwrap/GetMIC for the sealed Kerberos DCERPC bind (RFC 4121 AES CFX; the DCSync -k seal + mechListMIC)
     S4uReq.cs                      #   S4U2self (PA-FOR-USER) + S4U2proxy (additional-tickets + PA-PAC-OPTIONS) TGS-REQ builders (getST; constrained-delegation abuse)
@@ -367,6 +368,7 @@ dotnet run --project src/DotNetPacket.Examples -- lsa-secret-decrypt <bootkey-he
 dotnet run --project src/DotNetPacket.Examples -- dpapi-system <bootkey-hex> <encrypted-secret-hex>   # decode the DPAPI_SYSTEM LSA secret -> machine/user DPAPI keys (offline)
 dotnet run --project src/DotNetPacket.Examples -- dcc2-hash <username> <password> [iterations=10240]   # cached domain credential DCC2/mscash2 compute (offline): DCC1 -> DCC2 + $DCC2$ line
 dotnet run --project src/DotNetPacket.Examples -- describe-ticket <file.ccache|file.kirbi>   # describeTicket: parse + print a ccache/kirbi's credentials (offline)
+dotnet run --project src/DotNetPacket.Examples -- keytab-list <keytab-file>   # keytab (krb5.keytab): parse + print a MIT keytab v2's entries (principal/enctype/kvno) (offline)
 dotnet run --project src/DotNetPacket.Examples -- ticket-converter <input.kirbi|input.ccache> <output>   # ticketConverter: kirbi <-> ccache (offline)
 dotnet run --project src/DotNetPacket.Examples -- mssql-cbt <lab-host> [port]   # checkMSSQLStatus: TDS PRELOGIN encryption posture (channel-binding precondition)
 dotnet run --project src/DotNetPacket.Examples -- mssql-login <[domain/]user[:password]@host> [database=master] [port=1433]   # mssqlclient: PRELOGIN -> TDS7 LOGIN7 (SQL auth) -> LOGINACK/ERROR; cleartext path (TLS login SQL-target-pending)
