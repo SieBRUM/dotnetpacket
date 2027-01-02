@@ -145,14 +145,15 @@ public static class Winreg
     {
         var ndr = new NdrWriter();
         ndr.WriteContextHandle(hKey);              // hKey [in]
-        // lpClassIn: a one-NUL RRP_UNICODE_STRING (Length=2, MaxLength=2, non-null buffer
-        // pointing to a single NUL character) — matches what impacket's hBaseRegQueryInfoKey
-        // sends (request['lpClassIn'] = '\x00'). Windows returns ERROR_INVALID_PARAMETER
-        // (0x57) when the buffer pointer is NULL (the string.Empty path).
+        // lpClassIn [in,out]: RRP_UNICODE_STRING with a large MaximumLength so the
+        // server has room for the class output.  impacket's hBaseRegQueryInfoKey sets
+        // MaximumLength=1024, MaximumCount=512.  The actual input is a single NUL
+        // character (Length=2, ActualCount=1).  Windows returns ERROR_INVALID_PARAMETER
+        // (0x57) when MaximumLength is too small or the buffer pointer is NULL.
         ndr.WriteUInt16(2);          // Length  (1 NUL char * 2 bytes)
-        ndr.WriteUInt16(2);          // MaximumLength
+        ndr.WriteUInt16(1024);       // MaximumLength (output buffer capacity)
         ndr.WriteReferent(true);     // non-NULL Buffer pointer
-        ndr.WriteUInt32(1);          // MaxCount = 1 character
+        ndr.WriteUInt32(512);        // MaxCount = 512 characters (1024 bytes)
         ndr.WriteUInt32(0);          // Offset
         ndr.WriteUInt32(1);          // ActualCount = 1 character
         ndr.WriteUInt16(0);          // one NUL char (UTF-16LE)

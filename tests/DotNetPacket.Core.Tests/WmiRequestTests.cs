@@ -54,7 +54,7 @@ public class WmiRequestTests
     [Fact]
     public void ParseReturnedInterface_LiftsTheObjRefFromAnMInterfacePointer()
     {
-        // Build an MInterfacePointer { referent, MaxCount, ulCntData, abData=OBJREF_STANDARD }.
+        // Build ORPCTHAT + MInterfacePointer { referent, MaxCount, ulCntData, abData=OBJREF_STANDARD }.
         var objRef = new ObjRef
         {
             Flags = DcomConstants.FlagsObjRefStandard,
@@ -65,6 +65,8 @@ public class WmiRequestTests
         byte[] blob = objRef.Pack();
 
         var w = new DotNetPacket.Core.ByteWriter(DotNetPacket.Core.ByteOrder.Little);
+        w.WriteUInt32(0);                  // ORPCTHAT.Flags
+        w.WriteUInt32(0);                  // ORPCTHAT.pExtensions (NULL)
         w.WriteUInt32(0x00020000);         // referent
         w.WriteUInt32((uint)blob.Length);  // MaxCount
         w.WriteUInt32((uint)blob.Length);  // ulCntData

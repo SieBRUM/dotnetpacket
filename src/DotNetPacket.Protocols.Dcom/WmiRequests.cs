@@ -62,11 +62,12 @@ public static class WmiRequests
         return w.ToArray();
     }
 
-    /// <summary>Parses an NTLMLogin / GetObject style response that returns a single MInterfacePointer
-    /// (ppNamespace / ppObject): referent + MaxCount + ulCntData + abData (the OBJREF), then ErrorCode.</summary>
+    /// <summary>Parses an NTLMLogin / GetObject style ORPC response: ORPCTHAT + ppNamespace/ppObject
+    /// (MInterfacePointer: referent + MaxCount + ulCntData + abData = OBJREF) + HRESULT.</summary>
     public static ObjRef? ParseReturnedInterface(byte[] stub)
     {
         var r = new ByteReader(stub, ByteOrder.Little);
+        OrpcThat.Parse(r);
         uint referent = r.ReadUInt32();
         if (referent == 0)
         {
