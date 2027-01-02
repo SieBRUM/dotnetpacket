@@ -858,6 +858,8 @@ switch (args[0])
             return 1;
         }
 
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
+
         // Resolve a sAMAccountName to its objectSid (canonical string), or "" if not found.
         string ResolveSid(string sam)
         {
@@ -1070,6 +1072,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         string ResolveSid(string sam)
         {
@@ -1352,6 +1356,8 @@ switch (args[0])
             return 1;
         }
 
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
+
         string ResolveSid(string sam)
         {
             IReadOnlyList<SearchEntry> es = ldap.Search(baseDn,
@@ -1454,6 +1460,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         // sAMAccountName -> (DN, SID).
         (string Dn, string Sid) GetUserInfo(string sam)
@@ -1984,6 +1992,8 @@ switch (args[0])
             return 1;
         }
 
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
+
         LdapFilter filter = LdapFilter.AllOf(
             LdapFilter.Equal("objectCategory", "computer"),
             LdapFilter.Equal("objectClass", "computer"));
@@ -2025,6 +2035,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         string[] attrs =
         {
@@ -2080,6 +2092,8 @@ switch (args[0])
             return 1;
         }
 
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
+
         LdapFilter filter = LdapFilter.Equal("objectClass", "groupPolicyContainer");
         string[] attrs = { "displayName", "cn", "gPCFileSysPath", "versionNumber", "flags" };
         IReadOnlyList<SearchEntry> entries = ldap.Search(baseDn, filter, attrs, pageSize: 1000);
@@ -2117,6 +2131,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         LdapFilter filter = LdapFilter.Equal("objectClass", "organizationalUnit");
         string[] attrs = { "ou", "distinguishedName", "description", "gPLink" };
@@ -2157,6 +2173,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         LdapFilter filter = LdapFilter.Equal("adminCount", "1");
         string[] attrs = { "sAMAccountName", "distinguishedName", "objectClass", "adminCount" };
@@ -2201,7 +2219,8 @@ switch (args[0])
             ? args[ai++].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             : Array.Empty<string>();
         string defaultBase = "dc=" + domainFqdn.Replace(".", ",dc=");
-        string baseDn = args.Length > ai && args[ai].Contains('=') ? args[ai++] : defaultBase;
+        bool explicitBase = args.Length > ai && args[ai].Contains('=');
+        string baseDn = explicitBase ? args[ai++] : defaultBase;
         int port = args.Length > ai ? int.Parse(args[ai]) : 389;
 
         LdapFilter filter;
@@ -2222,6 +2241,9 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        if (!explicitBase)
+            baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         IReadOnlyList<SearchEntry> entries = ldap.Search(baseDn, filter, attrs, pageSize: 1000);
 
@@ -2266,6 +2288,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         // Accounts with an SPN (excluding plain computer objects), as GetUserSPNs selects them.
         LdapFilter filter = LdapFilter.AllOf(
@@ -2313,6 +2337,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         LdapFilter filter = LdapFilter.Equal("objectCategory", "group");
         string[] attrs = { "sAMAccountName", "groupType", "description", "member" };
@@ -2375,6 +2401,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         // Default: enabled users that have a mailbox, like impacket
         // (!(userAccountControl:1.2.840.113556.1.4.803:=2)) is "ACCOUNTDISABLE bit not set".
@@ -2446,6 +2474,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         const int UF_ACCOUNTDISABLE = 2;
         const int UF_TRUSTED_FOR_DELEGATION = 0x80000;                 // 524288  (unconstrained)
@@ -2576,6 +2606,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         // (&(objectCategory=computer)(|(msLAPS-EncryptedPassword=*)(ms-MCS-AdmPwd=*)(msLAPS-Password=*))[(name=…)])
         var conj = new List<LdapFilter>
@@ -2728,6 +2760,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         var conj = new List<LdapFilter>
         {
@@ -2948,6 +2982,8 @@ switch (args[0])
             Console.Error.WriteLine($"Bind failed (result {bind.ResultCode}): {bind.DiagnosticMessage}");
             return 1;
         }
+
+        baseDn = ldap.DefaultNamingContext ?? baseDn;
 
         LdapFilter filter = LdapFilter.AllOf(
             LdapFilter.Extensible("1.2.840.113556.1.4.803", "userAccountControl", UF_DONT_REQUIRE_PREAUTH.ToString()),
