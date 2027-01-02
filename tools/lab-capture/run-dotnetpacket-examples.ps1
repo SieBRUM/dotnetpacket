@@ -2,12 +2,6 @@
 # Run on WIN-CLIENT01 as Administrator.
 # Exercises every DotNetPacket example against DC01.lab.local, capturing traffic.
 #
-# Prerequisites: DotNetPacket built on this VM at C:\netpacket
-#   git clone https://github.com/SieBRUM/netpacket.git C:\netpacket
-#   cd C:\netpacket
-#   git checkout claude/tender-johnson-706edv
-#   dotnet build -c Release
-#
 # Output: C:\lab-captures\dotnetpacket-all.pcapng  (the comparison pcap)
 #         C:\lab-captures\examples-output.txt       (stdout/stderr of every command)
 
@@ -22,6 +16,37 @@ $ldapTarget = "lab.local/Administrator:LabAdmin!2026@$dc"
 
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 "" | Out-File $log
+
+# ── Auto clone / pull / build ────────────────────────────────────────────
+if (-not (Test-Path "$repoDir\.git")) {
+    Write-Host "[*] Cloning repository..."
+    git clone https://github.com/SieBRUM/netpacket.git $repoDir
+    Push-Location $repoDir
+    git checkout claude/tender-johnson-706edv
+    Pop-Location
+} else {
+    Write-Host "[=] Repository exists, pulling latest..."
+    Push-Location $repoDir
+    git pull
+    Pop-Location
+}
+
+$dll = "$repoDir\src\DotNetPacket.Examples\bin\Release\net8.0\DotNetPacket.Examples.dll"
+$needsBuild = $true
+if (Test-Path $dll) {
+    $dllAge  = (Get-Item $dll).LastWriteTime
+    $srcAge  = (Get-ChildItem "$repoDir\src" -Recurse -Include *.cs,*.csproj | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
+    if ($dllAge -ge $srcAge) {
+        Write-Host "[=] Build is up to date, skipping"
+        $needsBuild = $false
+    }
+}
+if ($needsBuild) {
+    Write-Host "[*] Building..."
+    Push-Location $repoDir
+    dotnet build -c Release
+    Pop-Location
+}
 
 function Run-Example {
     param([string]$Name, [Parameter(ValueFromRemainingArguments)][string[]]$ExtraArgs)

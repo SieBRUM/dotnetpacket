@@ -22,18 +22,33 @@ Write-Host "[+] Metadata saved"
 # ── 2. Disable NIC offloads for clean capture ────────────────────────────
 Get-NetAdapter | Where-Object Status -eq 'Up' | ForEach-Object {
     $n = $_.Name
-    Disable-NetAdapterLso -Name $n -ErrorAction SilentlyContinue
-    Disable-NetAdapterRsc -Name $n -ErrorAction SilentlyContinue
-    Write-Host "[+] Disabled offloads on $n"
+    $lso = Get-NetAdapterLso -Name $n -ErrorAction SilentlyContinue
+    if ($lso -and ($lso.V1IPv4Enabled -or $lso.V2IPv4Enabled -or $lso.V2IPv6Enabled)) {
+        Disable-NetAdapterLso -Name $n -ErrorAction SilentlyContinue
+        Write-Host "[+] Disabled LSO on $n"
+    } else {
+        Write-Host "[=] LSO already off on $n"
+    }
+    $rsc = Get-NetAdapterRsc -Name $n -ErrorAction SilentlyContinue
+    if ($rsc -and ($rsc.IPv4Enabled -or $rsc.IPv6Enabled)) {
+        Disable-NetAdapterRsc -Name $n -ErrorAction SilentlyContinue
+        Write-Host "[+] Disabled RSC on $n"
+    } else {
+        Write-Host "[=] RSC already off on $n"
+    }
 }
 
 # ── 3. Install RSAT AD tools (for Get-ADUser, Get-ADComputer, etc.) ─────
-Write-Host "[*] Installing RSAT AD tools (may take a minute)..."
-Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0 -ErrorAction SilentlyContinue
 if (Get-Command Get-ADUser -ErrorAction SilentlyContinue) {
-    Write-Host "[+] RSAT installed"
+    Write-Host "[=] RSAT already installed, skipping"
 } else {
-    Write-Host "[-] RSAT not available, LDAP captures will use net commands instead"
+    Write-Host "[*] Installing RSAT AD tools (may take a minute)..."
+    Add-WindowsCapability -Online -Name Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0 -ErrorAction SilentlyContinue
+    if (Get-Command Get-ADUser -ErrorAction SilentlyContinue) {
+        Write-Host "[+] RSAT installed"
+    } else {
+        Write-Host "[-] RSAT not available, LDAP captures will use net commands instead"
+    }
 }
 
 # ── 4. Clear cached state for fresh captures ─────────────────────────────
