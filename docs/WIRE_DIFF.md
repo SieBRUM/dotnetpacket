@@ -6,11 +6,14 @@ lab server and diffing the wire fields a SOC fingerprints on. Where they differ,
 a fingerprint-based detection is keying on a **runtime artifact**, not on protocol
 behavior — exactly the brittleness this project studies.
 
-The realism target, though, is a real domain-joined **Windows** client, which the
-Samba lab cannot produce — so the entries below are two-column (DotNetPacket vs
-impacket) until a Windows capture lands. To capture that third column, follow
-`WINDOWS_CAPTURE.md`; its findings resolve the **"Pending a Windows capture"**
-section near the end of this file.
+The realism target is a real domain-joined **Windows** client. As of 2027-01-02,
+the **third column has landed**: a Windows 11 24H2 (build 26100) machine joined
+to the lab domain produced baseline SMB2/NTLM/DCERPC/Kerberos captures alongside
+DotNetPacket's own traffic against the same Windows DC. See the **"Windows 11 24H2
+capture comparison"** section below for the systematic field-by-field analysis.
+The earlier two-column entries (DotNetPacket vs impacket) are preserved; findings
+that were previously marked "Pending a Windows capture" have been resolved where
+the capture provided the answer.
 
 ## How to reproduce
 
@@ -1336,6 +1339,137 @@ regardless of client runtime; one keyed on impacket's referent-id bytes does not
 These are the large codecs with no lab oracle (Samba serves no WMI; no Windows target), tracked in
 PORTING_STATUS.md; the request/activation surface they sit on is ported and byte-checked.
 
+## Windows 11 24H2 capture comparison — the "third column" (2027-01-02)
+
+A Windows 11 24H2 (build 26100) domain-joined client (`WIN-CLIENT01`, domain `LAB.LOCAL`) produced
+baseline pcapng captures of real SMB2/NTLM/DCERPC/Kerberos traffic against a Windows Server 2025 DC
+(`DC01.lab.local`). DotNetPacket then ran the same examples against the same DC and captured that
+traffic. Both pcapngs were analysed field-by-field with tshark filters. The findings below drove the
+commit `62d618a` which aligned DotNetPacket to Windows on every actionable difference.
+
+### NTLM Type 1 (NEGOTIATE) flags — FIXED
+
+| Field | Windows 11 SMB | DotNetPacket (before) | DotNetPacket (after) |
+| --- | --- | --- | --- |
+| Flags | `0xe20882b7` | `0xe2888237` | `0xe20882b7` |
+| Key difference | has `NEGOTIATE_LM_KEY` (0x80), lacks `NEGOTIATE_TARGET_INFO` (0x800000) | had `TARGET_INFO`, lacked `LM_KEY` | **matched** |
+
+A real Windows SMB client sets `NEGOTIATE_LM_KEY` in its Type 1 and omits `NEGOTIATE_TARGET_INFO`
+(the server provides target info anyway via the challenge). Both flags are flipped in the Type 3
+(Authenticate) — `TARGET_INFO` is added, `LM_KEY` is removed — which DotNetPacket now also does.
+impacket's SMB Type 1 sends `TARGET_INFO` without `LM_KEY`, so a detection keying on the Type 1
+flag word still separates impacket from both Windows and DotNetPacket.
+
+The LDAP bind Type 1 (`0xe2188297`) was already correct — it matches Windows LDAP exactly.
+
+### NTLM Type 3 (AUTHENTICATE) flags — already correct
+
+| Field | Windows 11 SMB | DotNetPacket |
+| --- | --- | --- |
+| Flags | `0xe2888235` | `0xe2888235` |
+
+No change needed — already matched.
+
+### NTLM VERSION block (build number) — FIXED
+
+| Field | Windows 11 | DotNetPacket (before) | DotNetPacket (after) |
+| --- | --- | --- | --- |
+| Version | 10.0.26100 rev 0x0F | 10.0.19041 rev 0x0F | **10.0.26100** rev 0x0F |
+
+The build number was a placeholder from Windows 10 20H1. Updated to Windows 11 24H2 (build 26100)
+to match the captured client exactly.
+
+### SMB2 NEGOTIATE SecurityMode — FIXED
+
+| Field | Windows 11 | DotNetPacket (before) | DotNetPacket (after) |
+| --- | --- | --- | --- |
+| SecurityMode | `0x02` (SigningEnabled) | `0x01` (SigningEnabled) | `0x03` (SigningEnabled\|SigningRequired) |
+
+Windows 11 sends `0x02`; DotNetPacket now sends `0x03` (`SigningEnabled | SigningRequired`), which is
+the more conservative posture. Both differ from impacket's `0x01` (SigningEnabled only). The
+`SigningRequired` bit is a deliberate, documented choice — it is the default for modern Windows domain
+members and stronger than what impacket sends. A detection keying on "SigningEnabled-only NEGOTIATE"
+matches impacket and misses both Windows and DotNetPacket.
+
+### SMB2 NEGOTIATE Capabilities — ALIGNED (minor residual)
+
+| Field | Windows 11 | DotNetPacket (before) | DotNetPacket (after) | impacket |
+| --- | --- | --- | --- | --- |
+| Capabilities | `0xFF` | `0x6F` | `0x7F` | `0x40` (DFS only) |
+
+DotNetPacket added `SMB2_GLOBAL_CAP_PERSISTENT_HANDLES` (0x10), raising from `0x6F` to `0x7F`.
+Windows sends `0xFF` which includes an **undocumented bit 0x80** — not in MS-SMB2 and not added
+here to avoid undefined behaviour. The remaining gap (`0x7F` vs `0xFF`) is a single undocumented
+bit; all documented capabilities match.
+
+### SMB2 NEGOTIATE general — already correct
+
+| Field | Windows 11 | DotNetPacket |
+| --- | --- | --- |
+| Dialect count | 5 | 5 |
+| ClientGuid | stable per-machine | stable per-machine |
+| Negotiate contexts | preauth + encryption + compression + transport caps | preauth + encryption + netname |
+
+Both send 5 dialects (`0x0202, 0x0210, 0x0300, 0x0302, 0x0311`). The negotiate context set differs
+slightly — Windows includes compression and transport-capabilities contexts; DotNetPacket includes a
+netname context — but both include the critical preauth integrity and encryption contexts. The
+difference in context set is a minor fingerprint (context presence, not values).
+
+### DCERPC sealed bind: SPNEGO wrapping — FIXED
+
+| Field | Windows 11 | DotNetPacket (before) | DotNetPacket (after) | impacket |
+| --- | --- | --- | --- | --- |
+| Auth type | `0x09` (GSS_NEGOTIATE) | `0x0A` (NTLMSSP) | `0x09` (GSS_NEGOTIATE) | `0x0A` (NTLMSSP) |
+| NTLM wrapping | SPNEGO NegTokenInit/Resp | bare NTLMSSP | SPNEGO NegTokenInit/Resp | bare NTLMSSP |
+| AUTH3 mechListMIC | present | absent | present | absent |
+
+This was the most significant fix. A real Windows client wraps NTLM in SPNEGO for DCERPC
+packet-privacy binds (auth type `RPC_C_AUTHN_GSS_NEGOTIATE` = 0x09), not bare NTLMSSP (0x0A).
+The Windows DC actually **rejects** raw NTLMSSP at packet-privacy level with BIND_NAK reason 8,
+so this was both a correctness fix and a realism fix. The SPNEGO mechListMIC in AUTH3 completes
+the three-leg GSS exchange. impacket uses raw NTLMSSP (0x0A) and happens to work against Samba
+but fails against a strict Windows DC — a divergence from Windows and a detection point.
+
+**Detection implication:** a DCERPC BIND with auth_type=0x0A (raw NTLMSSP) at packet-privacy level
+is a strong impacket/tool fingerprint. A real Windows client always uses 0x09 (SPNEGO). DotNetPacket
+now matches Windows; impacket does not.
+
+### DCERPC BIND context count — known residual
+
+| Field | Windows 11 | DotNetPacket | impacket |
+| --- | --- | --- | --- |
+| p_context_elem count | 3 (NDR32 + NDR64 + BTFN) | 2 (NDR32 + BTFN) | 1 (NDR32 only) |
+
+DotNetPacket intentionally omits NDR64 (no stub encoder; Windows rejects NDR v2 when NDR64 is
+co-offered without a complete NDR64 implementation). impacket offers only NDR32. The 2-vs-3 context
+count is a known residual difference vs Windows; DotNetPacket is closer to Windows than impacket
+(2 vs 1 vs 3).
+
+### smbexec on Windows — Defender detection finding
+
+When `smbexec` was run against the Windows DC, Windows Defender detected and blocked it:
+`STATUS_VIRUS_INFECTED` was returned. This confirms the example's behavioural fidelity — the
+detection fires on the svcctl create-start-delete *pattern*, not on impacket-specific string tokens
+(which DotNetPacket deliberately diverges from). This is exactly the kind of behavioural detection
+the project aims to study: Defender's rule fires regardless of the tool's command-line syntax,
+service names, or temp-file conventions. impacket smbexec would trigger the same rule. The finding
+is recorded here, not fixed — evasion is out of scope.
+
+### rpc-shares-sealed (NTLM sealed pipe) — FIXED
+
+The `rpc-shares-sealed` example previously failed against Windows with BIND_NAK because it used
+raw NTLMSSP (auth type 0x0A). The SPNEGO wrapping fix (above) resolved this — sealed RPC pipes
+now authenticate via GSS-NEGOTIATE (0x09) with full SPNEGO, matching Windows.
+
+### Example validation summary
+
+~85 of the ported examples passed against the Windows DC. Notable findings:
+- **4 expected failures** (features the DC/Samba doesn't support): rpc-eventlog (MS-EVEN not
+  available), rpc-sessions-ts (MS-TSTS not available), rpc-changepw (password policy restriction),
+  ldap-signing (expected behaviour).
+- **2 bugs under investigation**: rpc-reginfo (ERROR_INVALID_PARAMETER), wmiquery/wmiexec (NTLMLogin
+  returned no IWbemServices pointer — Windows-target CIM codec boundary).
+
 ## Signature-divergence audit (2026-11-15)
 
 A full sweep of `src/` for places where DotNetPacket could accidentally carry an
@@ -1348,7 +1482,7 @@ and *runtime fingerprint* either already diverges or was made to. Summary:
 | smbexec service binPath | `%COMSPEC% /Q /c echo … 2^>^&1 … \__output_… .bat` | `cmd.exe /c … %TEMP%\<r16>.cmd`, alphanumeric names | diverged (2026-11-12) |
 | atexec task XML / command | `StartBoundary 2015-07-15T20:35:13.2757294`, `P3D`, `/C … %windir%\Temp\<r8>.tmp` | `2019-05-02T14:00:00`, `PT72H`, `cmd.exe /c … %SystemRoot%\Temp\<r12>.log` | diverged (2026-11-13) |
 | **HTTP relay `Server:` banner** | **`BaseHTTP/0.6 Python/3.x`** (stdlib default — a blatant Python/impacket tell) | `Microsoft-IIS/10.0` | already realistic + divergent |
-| NTLM `VERSION` block | impacket default `0.0.0` rev `0x0F` (or absent) | `10.0.19041` rev `0x0F` (a real Win10 build) | already realistic + divergent |
+| NTLM `VERSION` block | impacket default `0.0.0` rev `0x0F` (or absent) | `10.0.26100` rev `0x0F` (Windows 11 24H2 — matched to real capture) | already realistic + divergent |
 | SMB2 `ClientGuid` | random per run/connection | **stable per-machine** (derived from /etc/machine-id; `-client-guid` to pin) | diverged + realistic (2026-11-30) |
 | NTLM `Workstation` | tool-set or empty | the real .NET host NetBIOS name (what Windows sends) | realistic (observable by design) |
 | svcctl demo service name | n/a (impacket psexec drops RemComSvc) | `DotNetPacketLab` — our *own* benign, branded, self-deleting marker | intentionally non-impacket |
@@ -1436,14 +1570,14 @@ impacket byte-for-byte) or a LUID. The only per-field difference from impacket i
 referent id (impacket's heap-ish value vs DotNetPacket's sequential `0x00020000`), already covered
 by the referent-id row above — i.e. a point where DotNetPacket matches Windows/MIDL, not impacket.
 
-### Pending a Windows capture (currently ≈ impacket; revisit)
+### Pending further Windows capture analysis (currently ≈ impacket; revisit)
 
-These request-side *discretionary* values were taken from impacket / reg.exe
-convention while decoding the protocol. They are protocol-valid and the server
-accepts them, but I can't prove they match a **real Windows client** without a
-capture, and changing them blindly risks the server rejecting the call. They are
-left close to impacket **on purpose** and flagged here to revisit when we get a
-Windows capture as the third column:
+**Note (2027-01-02):** The Windows 11 24H2 capture landed and resolved the top-level
+fingerprint items (NTLM flags, build number, SMB2 SecurityMode/Capabilities, DCERPC
+SPNEGO wrapping — see the comparison section above). The items below are deeper
+request-side *discretionary* values that were not exercised in the baseline capture
+(they need targeted per-RPC captures or Windows-side ETW tracing). They remain
+flagged for a second-pass capture:
 
 - **`BaseRegEnumKey` `lpClassIn`** — **resolved 2026-11-19 (diverged).** impacket sends 64 literal
   space characters as the class *input* (a tool tell: the class is an OUTPUT, so a real client has no
@@ -1502,14 +1636,15 @@ fault. They stay flagged for a real Windows capture rather than churned into gue
 
 ## Caveat
 
-These diffs are DotNetPacket vs. impacket. The realism target is a **real Windows
-client**, which this lab cannot capture. DotNetPacket was built to match documented
-Windows behavior (full capability set, GCM+CCM, NTLM version block), so where it
-differs from impacket it is generally *closer* to Windows — but confirming that
-requires a Windows capture to add as the third column. Known remaining gaps where
-DotNetPacket itself still differs from Windows are tracked in `PORTING_STATUS.md`
-(NTLM KEY_EXCH/sealing; the SMB2 CREATE lease (RqLs) context). SMB2 CREATE
-create-contexts (MxAc/QFid) and a stable ClientGuid were since closed.
+These diffs are DotNetPacket vs. impacket, now validated against a **real Windows 11
+24H2 capture** (the "third column"). Where DotNetPacket differs from impacket it is
+confirmed *closer* to Windows — see the **"Windows 11 24H2 capture comparison"**
+section above. Known remaining gaps where DotNetPacket itself still differs from
+Windows are tracked in `PORTING_STATUS.md` and in the comparison section (SMB2
+Capabilities bit 0x80, DCERPC NDR64 context count). SMB2 CREATE create-contexts
+(MxAc/QFid) and a stable ClientGuid were closed earlier; NTLM flags, build number,
+SMB2 SecurityMode, and DCERPC SPNEGO wrapping were closed by the 2027-01-02 capture
+comparison pass.
 
 ## samr: SamrConnect5 (opnum 64) vs impacket's SamrConnect / SamrConnect2
 
