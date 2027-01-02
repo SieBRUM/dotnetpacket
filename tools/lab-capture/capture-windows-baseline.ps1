@@ -109,6 +109,75 @@ Write-Host "[*] Task Scheduler: schtasks..."
 schtasks /query /s DC01.lab.local /u LAB\Administrator /p LabAdmin!2026 /fo LIST 2>$null | Out-Null
 Start-Sleep -Seconds 1
 
+# --- Event Log (remote) ---
+Write-Host "[*] Event Log: wevtutil remote read..."
+wevtutil qe Security /c:5 /r:DC01.lab.local /u:LAB\Administrator /p:LabAdmin!2026 2>$null | Out-Null
+Start-Sleep -Seconds 1
+
+# --- Terminal Services / qwinsta ---
+Write-Host "[*] Terminal Services: qwinsta..."
+qwinsta /server:DC01.lab.local 2>$null | Out-Null
+Start-Sleep -Seconds 1
+
+# --- Service create/start/delete (psexec wire pattern) ---
+Write-Host "[*] svcctl: create/start/delete a dummy service..."
+sc.exe \\DC01.lab.local create DnpBaselineTest binPath= "cmd.exe /c echo baseline" start= demand 2>$null | Out-Null
+sc.exe \\DC01.lab.local start DnpBaselineTest 2>$null | Out-Null
+Start-Sleep -Seconds 2
+sc.exe \\DC01.lab.local delete DnpBaselineTest 2>$null | Out-Null
+Start-Sleep -Seconds 1
+
+# --- Registry save (secretsdump hive-grab wire pattern) ---
+Write-Host "[*] winreg: reg save SAM/SYSTEM/SECURITY hives..."
+reg save \\DC01.lab.local\HKLM\SAM "$outDir\baseline-sam.hiv" /y 2>$null
+reg save \\DC01.lab.local\HKLM\SYSTEM "$outDir\baseline-system.hiv" /y 2>$null
+reg save \\DC01.lab.local\HKLM\SECURITY "$outDir\baseline-security.hiv" /y 2>$null
+Start-Sleep -Seconds 1
+
+# --- Registry write/delete (reg.py write wire pattern) ---
+Write-Host "[*] winreg: reg add/delete a test value..."
+reg add \\DC01.lab.local\HKLM\SOFTWARE\DnpBaseline /v TestVal /t REG_SZ /d "baseline" /f 2>$null
+reg query \\DC01.lab.local\HKLM\SOFTWARE\DnpBaseline /v TestVal 2>$null | Out-Null
+reg delete \\DC01.lab.local\HKLM\SOFTWARE\DnpBaseline /v TestVal /f 2>$null
+reg delete \\DC01.lab.local\HKLM\SOFTWARE\DnpBaseline /f 2>$null
+Start-Sleep -Seconds 1
+
+# --- DRSUAPI / AD replication (DCSync wire pattern — on the DC itself) ---
+Write-Host "[*] DRSUAPI: repadmin replication..."
+# repadmin /replsingle triggers a real DRSUAPI GetNCChanges
+repadmin /replsummary DC01.lab.local 2>$null | Out-Null
+Start-Sleep -Seconds 1
+
+# --- WMI process creation (wmiexec wire pattern) ---
+Write-Host "[*] WMI: Win32_Process Create..."
+$cred2 = New-Object PSCredential('LAB\Administrator', (ConvertTo-SecureString 'LabAdmin!2026' -AsPlainText -Force))
+Invoke-WmiMethod -ComputerName DC01.lab.local -Credential $cred2 -Class Win32_Process -Name Create -ArgumentList "cmd.exe /c echo wmiexec_baseline > C:\Windows\Temp\baseline.txt" 2>$null | Out-Null
+Start-Sleep -Seconds 2
+
+# --- SAMR password change ---
+Write-Host "[*] SAMR: net user password change..."
+# Change labuser password and change it back (captures SAMR ChangePasswordUser wire pattern)
+net user labuser "TempPass!9999" /domain 2>$null
+net user labuser "LabPass!2026" /domain 2>$null
+Start-Sleep -Seconds 1
+
+# --- LDAP write (dacledit / AD object modification wire pattern) ---
+Write-Host "[*] LDAP: AD object modification..."
+if (Get-Command Set-ADUser -ErrorAction SilentlyContinue) {
+    Set-ADUser labuser -Description "baseline capture test" -Server DC01.lab.local 2>$null
+    Set-ADUser labuser -Description "" -Server DC01.lab.local 2>$null
+    Write-Host "[+] LDAP modify done"
+}
+Start-Sleep -Seconds 1
+
+# --- SMB file write + delete (smbclient put/rm wire pattern) ---
+Write-Host "[*] SMB2: file write + delete..."
+net use \\DC01.lab.local\NETLOGON /user:LAB\Administrator LabAdmin!2026
+"baseline test" | Out-File "\\DC01.lab.local\NETLOGON\baseline-test.txt" -Force 2>$null
+Remove-Item "\\DC01.lab.local\NETLOGON\baseline-test.txt" -Force 2>$null
+net use \\DC01.lab.local\NETLOGON /delete /yes
+Start-Sleep -Seconds 1
+
 # ── 7. Stop capture & convert ────────────────────────────────────────────
 Write-Host "[*] Stopping capture..."
 pktmon stop
