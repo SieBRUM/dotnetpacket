@@ -36,10 +36,12 @@ public sealed class DcerpcBind
     public ushort SecondTransferVersionMinor { get; set; }
 
     /// <summary>
-    /// When set (and no explicit <see cref="SecondTransferSyntax"/> is given), offer the presentation
-    /// contexts a modern Windows RPC client offers: the interface over NDR v2 (context 0, the one calls
-    /// use), the same interface over NDR64 (context 1), and the bind-time feature negotiation pseudo
-    /// syntax (context 2). impacket offers only the NDR v2 context — see docs/WIRE_DIFF.md.
+    /// When set (and no explicit <see cref="SecondTransferSyntax"/> is given), offer the interface over
+    /// NDR v2 (context 0, the one calls use) plus the bind-time feature negotiation pseudo syntax
+    /// (context 1). NDR64 is intentionally omitted: we have no NDR64 stub encoder, and Windows prefers
+    /// NDR64 when offered alongside NDR v2 for the same abstract syntax, rejecting NDR v2 — which causes
+    /// RPC_X_BAD_STUB_DATA when our NDR v2 stubs land on the NDR64 context. impacket offers only the
+    /// NDR v2 context — see docs/WIRE_DIFF.md.
     /// </summary>
     public bool OfferWindowsContexts { get; set; }
 
@@ -60,10 +62,9 @@ public sealed class DcerpcBind
         body.WriteUInt16(MaxRecvFrag);
         body.WriteUInt32(AssocGroupId);
 
-        // The transfer syntaxes to offer, one presentation context each. Context 0 is always NDR v2
-        // (the one calls use). An explicit SecondTransferSyntax (the getarch NDR64 probe) adds one
-        // context; otherwise OfferWindowsContexts adds the NDR64 + BTFN contexts a real Windows client
-        // sends. impacket offers only context 0.
+        // Context 0 is always NDR v2 (the one calls use). An explicit SecondTransferSyntax (the
+        // getarch NDR64 probe) adds one context; otherwise OfferWindowsContexts adds the BTFN
+        // pseudo-syntax. NDR64 is NOT offered here — see the OfferWindowsContexts doc comment.
         var transfers = new List<(Guid Syntax, ushort Major, ushort Minor)>
         {
             (Dcerpc.NdrTransferSyntax, Dcerpc.NdrVersionMajor, Dcerpc.NdrVersionMinor),
@@ -74,7 +75,6 @@ public sealed class DcerpcBind
         }
         else if (OfferWindowsContexts)
         {
-            transfers.Add((Dcerpc.Ndr64TransferSyntax, Dcerpc.Ndr64VersionMajor, Dcerpc.Ndr64VersionMinor));
             transfers.Add((Dcerpc.BtfnTransferSyntax, Dcerpc.BtfnVersionMajor, Dcerpc.BtfnVersionMinor));
         }
 

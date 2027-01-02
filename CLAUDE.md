@@ -99,7 +99,7 @@ src/
   DotNetPacket.Protocols.Dcerpc/      # DCERPC (MS-RPCE) over SMB named pipes
     DcerpcConstants.cs             #   PDU types, flags, NDR syntax, well-known interfaces
     DcerpcHeader.cs                #   16-byte common PDU header
-    DcerpcBind.cs / DcerpcBindAck.cs #  BIND / BIND_ACK (+ optional NTLMSSP auth trailer); every bind (plain + NTLM/Kerberos sealed, + Kerberos ALTER_CONTEXT) offers NDR v2 + NDR64 + BTFN contexts like Windows (impacket offers one)
+    DcerpcBind.cs / DcerpcBindAck.cs #  BIND / BIND_ACK (+ optional NTLMSSP auth trailer); every bind (plain + NTLM/Kerberos sealed, + Kerberos ALTER_CONTEXT) offers NDR v2 + BTFN contexts (impacket offers one); NDR64 intentionally omitted (no stub encoder; Windows rejects NDR v2 when NDR64 is co-offered)
     DcerpcAuth3.cs                 #   AUTH3 PDU (third leg of an authenticated bind)
     DcerpcSecTrailer.cs            #   8-byte auth verifier header (sec_trailer)
     DcerpcRequest.cs               #   REQUEST / RESPONSE / FAULT PDUs (+ sign/seal path)
