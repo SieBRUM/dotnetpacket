@@ -61,7 +61,7 @@ public sealed class DcerpcRequest
     /// stub body only. This "sign the whole PDU, seal just the stub" split is the NTLM2
     /// DCERPC behavior (impacket <c>rpcrt._transport_send</c>).
     /// </summary>
-    public byte[] PackAuthenticated(NtlmSecurityContext context, DcerpcAuthLevel level, uint authContextId)
+    public byte[] PackAuthenticated(NtlmSecurityContext context, DcerpcAuthLevel level, uint authContextId, byte authType = Dcerpc.AuthTypeGssNegotiate)
     {
         bool seal = level == DcerpcAuthLevel.PacketPrivacy;
         int sigSize = NtlmSecurityContext.SignatureLength;
@@ -71,15 +71,12 @@ public sealed class DcerpcRequest
         Array.Copy(Stub, plainData, Stub.Length);
         for (int i = Stub.Length; i < plainData.Length; i++)
         {
-            plainData[i] = 0x00; // auth pad fill: zero like Windows SSPI. impacket fills the per-request
-                                 // pad with 0xBB (rpcrt.py _transport_send: pduData += b'\xBB'*pad; it
-                                 // uses 0xFF only on the BIND). We used to fill 0xBB too — i.e. matching
-                                 // impacket's request pad — so 0x00 now diverges from impacket toward
-                                 // Windows. Pad bytes are ignored on receipt (MS-RPCE 2.2.2.11).
+            plainData[i] = 0x00;
         }
 
         byte[] trailerBytes = new DcerpcSecTrailer
         {
+            AuthType = authType,
             AuthLevel = (byte)level,
             AuthPadLength = (byte)padLength,
             AuthContextId = authContextId,

@@ -16,8 +16,8 @@ public readonly record struct NtlmAuthResult(byte[] Message, byte[] SessionKey);
 /// </summary>
 public sealed class NtlmClient
 {
-    /// <summary>Windows 10 (build 19041) version block for the NEGOTIATE_VERSION field.</summary>
-    public static readonly byte[] Windows10Version = { 0x0A, 0x00, 0x61, 0x4A, 0x00, 0x00, 0x00, 0x0F };
+    /// <summary>Windows 11 24H2 (build 26100) version block for the NEGOTIATE_VERSION field.</summary>
+    public static readonly byte[] Windows10Version = { 0x0A, 0x00, 0xF4, 0x65, 0x00, 0x00, 0x00, 0x0F };
 
     // Offset of the 16-byte MIC in the AUTHENTICATE message (after 6 field descriptors,
     // flags and the version block): 8 + 4 + 8*6 + 4 + 8 = 72.
@@ -28,10 +28,10 @@ public sealed class NtlmClient
         NtlmNegotiateFlags.NegotiateUnicode |
         NtlmNegotiateFlags.RequestTarget |
         NtlmNegotiateFlags.NegotiateSign |
+        NtlmNegotiateFlags.NegotiateLmKey |
         NtlmNegotiateFlags.NegotiateNtlm |
         NtlmNegotiateFlags.NegotiateAlwaysSign |
         NtlmNegotiateFlags.NegotiateExtendedSessionSecurity |
-        NtlmNegotiateFlags.NegotiateTargetInfo |
         NtlmNegotiateFlags.NegotiateVersion |
         NtlmNegotiateFlags.Negotiate128 |
         NtlmNegotiateFlags.Negotiate56;
@@ -172,6 +172,12 @@ public sealed class NtlmClient
     public NtlmAuthResult CreateAuthenticate(byte[] challengeMessage, string domain, string user, string password)
     {
         NtlmChallenge challenge = NtlmChallenge.Parse(challengeMessage);
+
+        // Negotiate Type 3 flags: the server's CHALLENGE drives TARGET_INFO, and LM_KEY
+        // (advertised in the Type 1 for compatibility) is dropped once extended session
+        // security is in play — matching real Windows 11 Type 3 flag sets.
+        Flags |= NtlmNegotiateFlags.NegotiateTargetInfo;
+        Flags &= ~NtlmNegotiateFlags.NegotiateLmKey;
 
         byte[] clientChallenge = RandomNumberGenerator.GetBytes(8);
         AvPairs targetInfo = AvPairs.Parse(challenge.TargetInfo);

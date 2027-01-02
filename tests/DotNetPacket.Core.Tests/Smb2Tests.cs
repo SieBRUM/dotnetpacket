@@ -53,7 +53,7 @@ public class Smb2NegotiateRequestTests
 
         Assert.Equal((ushort)36, BitConverter.ToUInt16(body, 0)); // StructureSize
         Assert.Equal((ushort)5, BitConverter.ToUInt16(body, 2));  // DialectCount
-        Assert.Equal((ushort)Smb2SecurityMode.SigningEnabled, BitConverter.ToUInt16(body, 4));
+        Assert.Equal((ushort)(Smb2SecurityMode.SigningEnabled | Smb2SecurityMode.SigningRequired), BitConverter.ToUInt16(body, 4));
 
         // Capabilities are non-zero because SMB 3.x is offered.
         Assert.NotEqual(0u, BitConverter.ToUInt32(body, 8));

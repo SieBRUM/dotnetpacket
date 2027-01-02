@@ -19,12 +19,13 @@ public sealed class Smb2NegotiateRequest : NetStructure
 {
     public override ByteOrder ByteOrder => ByteOrder.Little;
 
-    public Smb2SecurityMode SecurityMode { get; set; } = Smb2SecurityMode.SigningEnabled;
+    public Smb2SecurityMode SecurityMode { get; set; } = Smb2SecurityMode.SigningEnabled | Smb2SecurityMode.SigningRequired;
 
     /// <summary>Advertised like a Windows 10/11 workstation. Only sent for SMB 3.x dialects.</summary>
     public Smb2Capabilities Capabilities { get; set; } =
         Smb2Capabilities.Dfs | Smb2Capabilities.Leasing | Smb2Capabilities.LargeMtu |
-        Smb2Capabilities.MultiChannel | Smb2Capabilities.DirectoryLeasing | Smb2Capabilities.Encryption;
+        Smb2Capabilities.MultiChannel | Smb2Capabilities.PersistentHandles |
+        Smb2Capabilities.DirectoryLeasing | Smb2Capabilities.Encryption;
 
     /// <summary>
     /// The SMB2 ClientGuid. Defaults to a <b>stable per-machine</b> value from

@@ -13,7 +13,7 @@ public sealed class Smb2SessionSetupRequest : NetStructure
 
     public byte Flags { get; set; }
 
-    public Smb2SecurityMode SecurityMode { get; set; } = Smb2SecurityMode.SigningEnabled;
+    public Smb2SecurityMode SecurityMode { get; set; } = Smb2SecurityMode.SigningEnabled | Smb2SecurityMode.SigningRequired;
 
     /// <summary>A Windows client advertises DFS here.</summary>
     public Smb2Capabilities Capabilities { get; set; } = Smb2Capabilities.Dfs;

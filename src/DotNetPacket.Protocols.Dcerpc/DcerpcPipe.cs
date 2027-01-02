@@ -19,6 +19,7 @@ public sealed class DcerpcPipe
     private NtlmSecurityContext? _security;
     private KerberosDcerpcSecurity? _kerberos;
     private DcerpcAuthLevel _authLevel = DcerpcAuthLevel.None;
+    private byte _authType = Dcerpc.AuthTypeNtlm;
     private uint _authContextId;
     private byte[]? _sessionKey;
     private ushort _contextId;
@@ -107,20 +108,17 @@ public sealed class DcerpcPipe
         DcerpcAuthLevel level = DcerpcAuthLevel.PacketPrivacy)
     {
         _authLevel = level;
-        // auth_context_id: Windows SSPI uses 0 for the single/primary security context on a
-        // connection. impacket uses famous constants (747920 on the bind, _ctx+79231 on requests;
-        // rpcrt.py), and we previously randomised a 32-bit value — a per-run tell. Fix it to 0 to
-        // match a real Windows client. MS-RPCE 2.2.2.11: the receiver keys on this to pair the
-        // verifier with its context, and 0 is the correct id for the only context we open.
+        _authType = Dcerpc.AuthTypeGssNegotiate;
         _authContextId = 0;
 
-        // IncludeChannelBindings: a real Windows RPC client's NTLM SSPI emits the all-zero
-        // MsvAvChannelBindings pair (16 zero bytes, [MS-NLMP] 2.2.2.1) on a non-TLS transport — both
-        // ncacn_np (over the SMB pipe) and ncacn_ip_tcp are non-TLS here. impacket sends no such pair on
-        // its DCERPC bind, so emitting it is a Windows match and a divergence from the Python tool. It
-        // feeds the NTProofStr and is echoed in the Type 3, so the server validates it transparently.
-        var ntlm = new NtlmClient { KeyExchange = true, IncludeMic = false, IncludeChannelBindings = true };
+        // SPNEGO wrapping: a real Windows RPC client uses RPC_C_AUTHN_GSS_NEGOTIATE (0x09) and wraps
+        // NTLM tokens in SPNEGO — not the raw RPC_C_AUTHN_WINNT (0x0A) that impacket uses. Windows DC
+        // rejects raw NTLMSSP at packet-privacy level with BIND_NAK reason 8 ("authentication type not
+        // recognized"). Wrapping in SPNEGO + using auth type 9 is the Windows-realistic path and a
+        // deliberate divergence from impacket (see WIRE_DIFF).
+        var ntlm = new NtlmClient { KeyExchange = true, IncludeMic = true, IncludeChannelBindings = true };
         byte[] type1 = ntlm.CreateNegotiate();
+        byte[] spnegoInit = Spnego.WrapInitialToken(type1);
 
         uint bindCallId = _callId++;
         var bind = new DcerpcBind
@@ -129,9 +127,14 @@ public sealed class DcerpcPipe
             InterfaceVersionMajor = iface.VersionMajor,
             InterfaceVersionMinor = iface.VersionMinor,
             CallId = bindCallId,
-            OfferWindowsContexts = true, // offer NDR v2 + NDR64 + BTFN, like a real Windows RPC client
-            AuthTrailer = new DcerpcSecTrailer { AuthLevel = (byte)level, AuthContextId = _authContextId },
-            AuthToken = type1,
+            OfferWindowsContexts = true,
+            AuthTrailer = new DcerpcSecTrailer
+            {
+                AuthType = Dcerpc.AuthTypeGssNegotiate,
+                AuthLevel = (byte)level,
+                AuthContextId = _authContextId,
+            },
+            AuthToken = spnegoInit,
         };
 
         DcerpcBindAck ack = DcerpcBindAck.Parse(_transport.Transceive(bind.Pack()));
@@ -141,12 +144,24 @@ public sealed class DcerpcPipe
             return ack;
         }
 
-        NtlmAuthResult auth = ntlm.CreateAuthenticate(ack.AuthValue, domain, user, password);
+        byte[] challenge = Spnego.ExtractResponseToken(ack.AuthValue);
+        NtlmAuthResult auth = ntlm.CreateAuthenticate(challenge, domain, user, password);
+
+        byte[] mechListMic = ntlm.KeyExchange
+            ? new NtlmSecurityContext(auth.SessionKey).Wrap(Spnego.NtlmMechListDer, toSeal: null).Signature
+            : NtlmCrypto.GssMic(NtlmCrypto.ClientSigningKey(auth.SessionKey), 0, Spnego.NtlmMechListDer);
+        byte[] spnegoResp = Spnego.WrapResponseToken(auth.Message, mechListMic);
+
         var auth3 = new DcerpcAuth3
         {
             CallId = bindCallId,
-            AuthTrailer = new DcerpcSecTrailer { AuthLevel = (byte)level, AuthContextId = _authContextId },
-            AuthToken = auth.Message,
+            AuthTrailer = new DcerpcSecTrailer
+            {
+                AuthType = Dcerpc.AuthTypeGssNegotiate,
+                AuthLevel = (byte)level,
+                AuthContextId = _authContextId,
+            },
+            AuthToken = spnegoResp,
         };
         _transport.Send(auth3.Pack());
 
@@ -254,7 +269,7 @@ public sealed class DcerpcPipe
             ? request.PackKerberos(_kerberos, _authLevel, _authContextId)
             : _security is null
                 ? request.Pack()
-                : request.PackAuthenticated(_security, _authLevel, _authContextId);
+                : request.PackAuthenticated(_security, _authLevel, _authContextId, _authType);
 
         DcerpcResponse first = ParseResponse(_transport.Transceive(pdu));
         if (first.IsLastFragment)
