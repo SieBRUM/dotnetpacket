@@ -578,7 +578,7 @@ switch (args[0])
         DcerpcBindAck ack = pipe.BindAuthenticated(DcerpcInterface.Srvsvc, domain, user, password, level);
         if (!ack.Accepted)
         {
-            Console.Error.WriteLine($"Authenticated bind rejected (result {ack.Result}, reason {ack.Reason}).");
+            Console.Error.WriteLine($"Authenticated bind rejected: {ack.RejectionDescription}");
             return 1;
         }
 
@@ -6059,7 +6059,12 @@ switch (args[0])
         try
         {
             pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Tsch.Pipe);
-            pipe.Bind(DcerpcInterface.Tsch);
+            DcerpcBindAck ack = pipe.BindAuthenticated(DcerpcInterface.Tsch, domain, user, password);
+            if (!ack.Accepted)
+            {
+                Console.Error.WriteLine($"[-] Authenticated bind rejected (result {ack.Result}, reason {ack.Reason}).");
+                return 1;
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
@@ -6142,7 +6147,12 @@ switch (args[0])
         try
         {
             pipe = DcerpcPipe.Open(client, ipc.TreeId, DcerpcInterface.Tsch.Pipe);
-            pipe.Bind(DcerpcInterface.Tsch);
+            DcerpcBindAck ack = pipe.BindAuthenticated(DcerpcInterface.Tsch, domain, user, password);
+            if (!ack.Accepted)
+            {
+                Console.Error.WriteLine($"[-] Authenticated bind rejected (result {ack.Result}, reason {ack.Reason}).");
+                return 1;
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {

@@ -100,20 +100,27 @@ public sealed class DcerpcBind
         bool authenticated = AuthTrailer is not null && token.Length > 0;
         int authLength = authenticated ? token.Length : 0;
         int trailerLength = authenticated ? DcerpcSecTrailer.Size : 0;
+        int authPad = authenticated ? (4 - ((DcerpcHeader.Size + bodyBytes.Length) % 4)) % 4 : 0;
 
         var header = new DcerpcHeader
         {
             PduType = (byte)PduType,
             CallId = CallId,
-            FragLength = (ushort)(DcerpcHeader.Size + bodyBytes.Length + trailerLength + authLength),
+            FragLength = (ushort)(DcerpcHeader.Size + bodyBytes.Length + authPad + trailerLength + authLength),
             AuthLength = (ushort)authLength,
         };
+        if (authenticated)
+        {
+            header.PfcFlags |= (byte)DcerpcPfcFlags.SupportHeaderSign;
+            AuthTrailer!.AuthPadLength = (byte)authPad;
+        }
 
         var writer = new ByteWriter(ByteOrder.Little);
         writer.WriteBytes(header.Pack());
         writer.WriteBytes(bodyBytes);
         if (authenticated)
         {
+            for (int i = 0; i < authPad; i++) writer.WriteByte(0);
             writer.WriteBytes(AuthTrailer!.Pack());
             writer.WriteBytes(token);
         }

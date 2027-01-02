@@ -129,7 +129,7 @@ Run-Example rpc-reginfo      $target "SOFTWARE\Microsoft\Windows\CurrentVersion"
 # ═══════════════════════════════════════════════════════════════════════════
 Run-Example ldap-whoami      $ldapTarget
 Run-Example ldap-rootdse     $ldapTarget
-Run-Example get-adusers      $ldapTarget
+Run-Example get-adusers      $ldapTarget all
 Run-Example get-adcomputers  $ldapTarget
 Run-Example get-adgroups     $ldapTarget
 Run-Example get-adspns       $ldapTarget

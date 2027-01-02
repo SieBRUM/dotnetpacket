@@ -56,50 +56,65 @@ public sealed class SmbPipeTransport : IDcerpcTransport
 
     /// <summary>
     /// Reads one further response PDU from the pipe (SMB2 READ), to reassemble a fragmented
-    /// response. Reads the 16-byte common header, then the remainder per <c>frag_length</c>.
+    /// DCERPC response. On Windows, named pipes use message mode: each SMB2 READ returns a
+    /// whole pipe message (one DCERPC fragment). Read the full message first, then parse the
+    /// header to verify length. If the read returns only a partial fragment (BUFFER_OVERFLOW
+    /// or short read), keep reading until we have the complete PDU.
     /// </summary>
     public byte[] Receive()
     {
-        byte[] header = ReadExactly(DcerpcHeader.Size);
-        var reader = new DotNetPacket.Core.ByteReader(header, DotNetPacket.Core.ByteOrder.Little);
+        // First read: use a generous buffer size to capture the entire pipe message in one call.
+        // For message-mode pipes (Windows), the whole DCERPC fragment arrives as one message.
+        Smb2ReadResult result = _client.Read(_treeId, _fileId, 0, 65535);
+        if (!result.Succeeded && result.Status != NtStatus.BufferOverflow)
+        {
+            throw new IOException($"Pipe read failed: {NtStatus.Describe(result.Status)}");
+        }
+        if (result.Data.Length < DcerpcHeader.Size)
+        {
+            throw new InvalidDataException($"Pipe read returned only {result.Data.Length} bytes (need at least {DcerpcHeader.Size} for DCERPC header).");
+        }
+
+        var reader = new DotNetPacket.Core.ByteReader(result.Data, DotNetPacket.Core.ByteOrder.Little);
         var parsed = new DcerpcHeader();
         parsed.Unpack(reader);
-
-        int remaining = parsed.FragLength - DcerpcHeader.Size;
-        if (remaining < 0)
+        if (parsed.FragLength < DcerpcHeader.Size)
         {
             throw new InvalidDataException($"DCERPC frag_length {parsed.FragLength} is smaller than the header.");
         }
 
-        byte[] body = ReadExactly(remaining);
-        var pdu = new byte[header.Length + body.Length];
-        Array.Copy(header, 0, pdu, 0, header.Length);
-        Array.Copy(body, 0, pdu, header.Length, body.Length);
-        return pdu;
-    }
-
-    private byte[] ReadExactly(int count)
-    {
-        var buffer = new byte[count];
-        int offset = 0;
-        while (offset < count)
+        // If we got the whole fragment in one read, return it.
+        if (result.Data.Length >= parsed.FragLength)
         {
-            Smb2ReadResult result = _client.Read(_treeId, _fileId, 0, count - offset);
+            if (result.Data.Length == parsed.FragLength)
+                return result.Data;
+            // Trim to exact fragment length (shouldn't happen, but be safe).
+            var exact = new byte[parsed.FragLength];
+            Array.Copy(result.Data, exact, parsed.FragLength);
+            return exact;
+        }
+
+        // Partial read (BUFFER_OVERFLOW): accumulate until we have the full fragment.
+        var pdu = new byte[parsed.FragLength];
+        Array.Copy(result.Data, pdu, result.Data.Length);
+        int offset = result.Data.Length;
+        while (offset < parsed.FragLength)
+        {
+            result = _client.Read(_treeId, _fileId, 0, parsed.FragLength - offset);
             if (!result.Succeeded && result.Status != NtStatus.BufferOverflow)
             {
                 throw new IOException($"Pipe read failed: {NtStatus.Describe(result.Status)}");
             }
-
             if (result.Data.Length == 0)
             {
                 throw new IOException("Pipe read returned no data mid-PDU.");
             }
-
-            Array.Copy(result.Data, 0, buffer, offset, Math.Min(result.Data.Length, count - offset));
-            offset += result.Data.Length;
+            int toCopy = Math.Min(result.Data.Length, parsed.FragLength - offset);
+            Array.Copy(result.Data, 0, pdu, offset, toCopy);
+            offset += toCopy;
         }
 
-        return buffer;
+        return pdu;
     }
 
     public void Send(byte[] pdu) => _client.Write(_treeId, _fileId, 0, pdu);

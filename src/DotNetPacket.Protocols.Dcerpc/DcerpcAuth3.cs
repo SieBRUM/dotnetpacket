@@ -24,6 +24,7 @@ public sealed class DcerpcAuth3
             CallId = CallId,
             FragLength = (ushort)(DcerpcHeader.Size + 4 + DcerpcSecTrailer.Size + AuthToken.Length),
             AuthLength = (ushort)AuthToken.Length,
+            PfcFlags = (byte)(DcerpcPfcFlags.FirstFragment | DcerpcPfcFlags.LastFragment | DcerpcPfcFlags.SupportHeaderSign),
         };
 
         var writer = new ByteWriter(ByteOrder.Little);

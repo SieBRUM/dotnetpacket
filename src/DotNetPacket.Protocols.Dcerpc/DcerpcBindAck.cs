@@ -45,8 +45,23 @@ public sealed class DcerpcBindAck
     /// <summary>The authentication token (e.g. an NTLMSSP CHALLENGE) from the trailing auth verifier, if any.</summary>
     public byte[] AuthValue { get; private set; } = Array.Empty<byte>();
 
+    /// <summary>The raw BIND_NAK reject reason (only meaningful when PduType is BindNak).</summary>
+    public ushort NakReason { get; private set; }
+
     /// <summary>True when the BIND_ACK accepted at least one presentation context.</summary>
     public bool Accepted => PduType == DcerpcPduType.BindAck && AcceptedContextIndex >= 0;
+
+    /// <summary>Human-readable rejection description covering both BIND_NAK and rejected-context cases.</summary>
+    public string RejectionDescription
+    {
+        get
+        {
+            if (Accepted) return "accepted";
+            if (PduType != DcerpcPduType.BindAck)
+                return $"BIND_NAK (PDU type {(byte)PduType:X2}, reason {NakReason})";
+            return $"all contexts rejected (result {Result}, reason {Reason})";
+        }
+    }
 
     public static DcerpcBindAck Parse(byte[] pdu)
     {
@@ -68,7 +83,10 @@ public sealed class DcerpcBindAck
 
         if (ack.PduType != DcerpcPduType.BindAck)
         {
-            return ack; // BIND_NAK or unexpected — nothing more to parse reliably
+            // BIND_NAK body: provider_reject_reason (uint16) + optional supported versions.
+            if (reader.Position + 2 <= pdu.Length)
+                ack.NakReason = reader.ReadUInt16();
+            return ack;
         }
 
         ack.MaxXmitFrag = reader.ReadUInt16();

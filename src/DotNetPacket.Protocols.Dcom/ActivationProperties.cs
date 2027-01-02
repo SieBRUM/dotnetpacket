@@ -290,26 +290,30 @@ public static class ActivationProperties
             r.ReadBytes((int)max * 4);
         }
 
-        // deferred ppIntfData array: MaxCount, then each element is an inline MInterfacePointer
-        // {conformant abData MaxCount, ulCntData, abData}.
+        // deferred ppIntfData: conformant array of PMInterfacePointer (pointers).
+        // NDR layout: MaxCount, then MaxCount referent pointers, then the deferred
+        // MInterfacePointer bodies for each non-null referent.
         if (ppIntfRef == 0)
         {
             return new ObjRef();
         }
 
         uint arrayMax = r.ReadUInt32();
-        _ = cIfs;
-        for (int i = 0; i < arrayMax; i++)
+        var refs = new uint[arrayMax];
+        for (int i = 0; i < (int)arrayMax; i++)
+            refs[i] = r.ReadUInt32();
+
+        for (int i = 0; i < (int)arrayMax; i++)
         {
+            if (refs[i] == 0) continue;
             uint abMaxCount = r.ReadUInt32(); // conformant size of abData
             uint ulCntData = r.ReadUInt32();
             byte[] abData = r.ReadBytes((int)ulCntData);
+            _ = abMaxCount;
             if (i == 0)
             {
                 return ObjRef.Parse(new ByteReader(abData, ByteOrder.Little));
             }
-
-            _ = abMaxCount;
         }
 
         return new ObjRef();

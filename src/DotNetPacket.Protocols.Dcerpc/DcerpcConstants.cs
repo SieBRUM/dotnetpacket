@@ -21,6 +21,7 @@ public enum DcerpcPfcFlags : byte
     FirstFragment = 0x01,
     LastFragment = 0x02,
     PendingCancel = 0x04,
+    SupportHeaderSign = 0x04,
     Concurrent = 0x08,
     DidNotExecute = 0x20,
     Maybe = 0x40,
