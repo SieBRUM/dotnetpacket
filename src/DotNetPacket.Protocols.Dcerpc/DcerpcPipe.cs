@@ -21,6 +21,8 @@ public sealed class DcerpcPipe
     private DcerpcAuthLevel _authLevel = DcerpcAuthLevel.None;
     private uint _authContextId;
     private byte[]? _sessionKey;
+    private ushort _contextId;
+    private bool _ndr64;
 
     public DcerpcPipe(IDcerpcTransport transport) => _transport = transport;
 
@@ -31,6 +33,13 @@ public sealed class DcerpcPipe
     /// session key, NOT any SMB session key.
     /// </summary>
     public byte[]? SessionKey => _sessionKey;
+
+    /// <summary>
+    /// True when the negotiated presentation context uses NDR64 (context 1 in a
+    /// Windows-style 3-context bind). Callers that parse response stubs (e.g. Mgmt)
+    /// must use 8-byte referents and counts instead of 4-byte NDR32 ones.
+    /// </summary>
+    public bool IsNdr64 => _ndr64;
 
     /// <summary>Opens <paramref name="pipeName"/> on an IPC$ tree and wraps it as a pipe (ncacn_np).</summary>
     public static DcerpcPipe Open(Smb2Client client, uint ipcTreeId, string pipeName) =>
@@ -58,7 +67,9 @@ public sealed class DcerpcPipe
             OfferWindowsContexts = true, // offer NDR v2 + NDR64 + BTFN, like a real Windows RPC client
         };
 
-        return DcerpcBindAck.Parse(_transport.Transceive(bind.Pack()));
+        DcerpcBindAck ack = DcerpcBindAck.Parse(_transport.Transceive(bind.Pack()));
+        ApplyAcceptedContext(ack);
+        return ack;
     }
 
     /// <summary>
@@ -124,6 +135,7 @@ public sealed class DcerpcPipe
         };
 
         DcerpcBindAck ack = DcerpcBindAck.Parse(_transport.Transceive(bind.Pack()));
+        ApplyAcceptedContext(ack);
         if (!ack.Accepted || ack.AuthValue.Length == 0)
         {
             return ack;
@@ -180,6 +192,7 @@ public sealed class DcerpcPipe
         };
 
         DcerpcBindAck ack = DcerpcBindAck.Parse(_transport.Transceive(bind.Pack()));
+        ApplyAcceptedContext(ack);
         if (!ack.Accepted || ack.AuthValue.Length == 0)
         {
             return ack;
@@ -236,7 +249,7 @@ public sealed class DcerpcPipe
     /// </summary>
     public byte[] Call(ushort opnum, byte[] stub, Guid? objectUuid)
     {
-        var request = new DcerpcRequest { Opnum = opnum, Stub = stub, CallId = _callId++, ObjectUuid = objectUuid };
+        var request = new DcerpcRequest { Opnum = opnum, Stub = stub, CallId = _callId++, ObjectUuid = objectUuid, ContextId = _contextId };
         byte[] pdu = _kerberos is not null
             ? request.PackKerberos(_kerberos, _authLevel, _authContextId)
             : _security is null
@@ -265,6 +278,15 @@ public sealed class DcerpcPipe
     private DcerpcResponse ParseResponse(byte[] pdu) => _kerberos is not null
         ? DcerpcResponse.ParseKerberos(pdu, _kerberos, _authLevel)
         : DcerpcResponse.Parse(pdu, _security, _authLevel);
+
+    private void ApplyAcceptedContext(DcerpcBindAck ack)
+    {
+        if (ack.AcceptedContextIndex >= 0)
+        {
+            _contextId = (ushort)ack.AcceptedContextIndex;
+            _ndr64 = ack.AcceptedContextIndex == 1;
+        }
+    }
 
     /// <summary>Closes the underlying transport.</summary>
     public void Close() => _transport.Close();

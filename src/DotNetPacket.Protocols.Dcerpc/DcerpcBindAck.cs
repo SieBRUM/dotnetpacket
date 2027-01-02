@@ -35,10 +35,18 @@ public sealed class DcerpcBindAck
     public IReadOnlyList<(ContextResult Result, ushort Reason)> Results { get; private set; } =
         Array.Empty<(ContextResult, ushort)>();
 
+    /// <summary>
+    /// The zero-based index (== p_cont_id) of the first accepted presentation context, or -1 if all
+    /// were rejected. When the bind offered NDR v2 (context 0) + NDR64 (context 1) + BTFN (context 2)
+    /// and the server picked NDR64, this is 1 — the caller must use that context id in REQUEST PDUs.
+    /// </summary>
+    public int AcceptedContextIndex { get; private set; } = -1;
+
     /// <summary>The authentication token (e.g. an NTLMSSP CHALLENGE) from the trailing auth verifier, if any.</summary>
     public byte[] AuthValue { get; private set; } = Array.Empty<byte>();
 
-    public bool Accepted => PduType == DcerpcPduType.BindAck && Result == ContextResult.Acceptance;
+    /// <summary>True when the BIND_ACK accepted at least one presentation context.</summary>
+    public bool Accepted => PduType == DcerpcPduType.BindAck && AcceptedContextIndex >= 0;
 
     public static DcerpcBindAck Parse(byte[] pdu)
     {
@@ -96,6 +104,15 @@ public sealed class DcerpcBindAck
         {
             ack.Result = results[0].Item1; // first context, for the single-context callers
             ack.Reason = results[0].Item2;
+        }
+
+        for (int i = 0; i < results.Count; i++)
+        {
+            if (results[i].Item1 == ContextResult.Acceptance)
+            {
+                ack.AcceptedContextIndex = i;
+                break;
+            }
         }
 
         return ack;
