@@ -18,18 +18,20 @@ $project  = "$repoDir\src\DotNetPacket.Examples"
 $log      = "$outDir\examples-output.txt"
 $dc       = 'DC01.lab.local'
 $target   = "LAB/Administrator:LabAdmin!2026@$dc"
+$ldapTarget = "lab.local/Administrator:LabAdmin!2026@$dc"
 
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 "" | Out-File $log
 
 function Run-Example {
-    param([string]$Name, [string[]]$Args)
-    $argStr = ($Args -join ' ')
+    param([string]$Name, [Parameter(ValueFromRemainingArguments)][string[]]$ExtraArgs)
+    $allArgs = @('run', '--project', $project, '--no-build', '-c', 'Release', '--', $Name) + $ExtraArgs
+    $argStr = ($ExtraArgs -join ' ')
     $line = "=== $Name $argStr ==="
     Write-Host $line
     $line | Out-File $log -Append
     try {
-        $output = & dotnet run --project $project --no-build -c Release -- $Name @Args 2>&1
+        $output = & dotnet @allArgs 2>&1
         $output | Out-String | Out-File $log -Append
     } catch {
         "ERROR: $_" | Out-File $log -Append
@@ -49,127 +51,127 @@ Start-Sleep -Seconds 2
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 1: SMB2 (no auth, then NTLM auth)
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "smb2-negotiate" @($dc)
-Run-Example "smb-ntlminfo"  @($dc)
-Run-Example "smb2-login"    @($target)
-Run-Example "smb2-connect"  @($target, "NETLOGON")
-Run-Example "smb2-ls"       @($target, "SYSVOL")
-Run-Example "smb2-info"     @($target, "NETLOGON")
+Run-Example smb2-negotiate $dc
+Run-Example smb-ntlminfo  $dc
+Run-Example smb2-login    $target
+Run-Example smb2-connect  $target "NETLOGON"
+Run-Example smb2-ls       $target "SYSVOL"
+Run-Example smb2-info     $target "NETLOGON"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 2: DCERPC over named pipes (ncacn_np)
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "dcerpc-bind"     @($target)
-Run-Example "rpc-dump"        @($target)
-Run-Example "rpc-shares"      @($target)
-Run-Example "rpc-shares-sealed" @($target, "seal")
-Run-Example "rpc-shares2"     @($target)
-Run-Example "rpc-sessions"    @($target)
-Run-Example "rpc-srvinfo"     @($target)
-Run-Example "rpc-remotetime"  @($target)
-Run-Example "rpc-hostinfo"    @($target)
-Run-Example "rpc-loggedon"    @($target)
+Run-Example dcerpc-bind     $target
+Run-Example rpc-dump        $target
+Run-Example rpc-shares      $target
+Run-Example rpc-shares-sealed $target "seal"
+Run-Example rpc-shares2     $target
+Run-Example rpc-sessions    $target
+Run-Example rpc-srvinfo     $target
+Run-Example rpc-remotetime  $target
+Run-Example rpc-hostinfo    $target
+Run-Example rpc-loggedon    $target
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 3: LSARPC / LSAT
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "rpc-lsa"          @($target)
-Run-Example "rpc-lookupsid"    @($target)
-Run-Example "rpc-lookupsid2"   @($target)
-Run-Example "lookupsid"        @($target, "1100")
-Run-Example "rpc-privs"        @($target)
-Run-Example "rpc-auditpol"     @($target)
-Run-Example "rpc-lsarole"      @($target)
-Run-Example "rpc-whoami"       @($target)
-Run-Example "rpc-lookupnames"  @($target, "Administrator,Guest")
-Run-Example "rpc-lookupnames2" @($target, "Administrator,Guest")
-Run-Example "rpc-lookupnames3" @($target, "Administrator,Guest")
-Run-Example "rpc-privlookup"   @($target, "SeDebugPrivilege")
-Run-Example "rpc-accountrights" @($target, "S-1-5-32-544")
-Run-Example "rpc-rightholders" @($target, "SeDebugPrivilege")
+Run-Example rpc-lsa          $target
+Run-Example rpc-lookupsid    $target
+Run-Example rpc-lookupsid2   $target
+Run-Example lookupsid        $target "1100"
+Run-Example rpc-privs        $target
+Run-Example rpc-auditpol     $target
+Run-Example rpc-lsarole      $target
+Run-Example rpc-whoami       $target
+Run-Example rpc-lookupnames  $target "Administrator,Guest"
+Run-Example rpc-lookupnames2 $target "Administrator,Guest"
+Run-Example rpc-lookupnames3 $target "Administrator,Guest"
+Run-Example rpc-privlookup   $target "SeDebugPrivilege"
+Run-Example rpc-accountrights $target "S-1-5-32-544"
+Run-Example rpc-rightholders $target "SeDebugPrivilege"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 4: SAMR
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "rpc-enumusers"    @($target)
-Run-Example "rpc-enumgroups"   @($target)
-Run-Example "rpc-dispinfo"     @($target)
-Run-Example "rpc-dispgroups"   @($target)
-Run-Example "rpc-domaininfo"   @($target)
-Run-Example "rpc-samrdump"     @($target)
-Run-Example "rpc-passpol"      @($target)
-Run-Example "rpc-userinfo"     @($target, "Administrator")
-Run-Example "rpc-userpwpol"    @($target, "Administrator")
-Run-Example "rpc-lookuprid"    @($target, "Administrator,Guest,labuser")
-Run-Example "rpc-lookupid"     @($target, "500,501,1000")
-Run-Example "rpc-aliasmem"     @($target, "Administrators")
-Run-Example "net"              @($target, "user")
-Run-Example "net"              @($target, "group")
-Run-Example "net"              @($target, "localgroup")
+Run-Example rpc-enumusers    $target
+Run-Example rpc-enumgroups   $target
+Run-Example rpc-dispinfo     $target
+Run-Example rpc-dispgroups   $target
+Run-Example rpc-domaininfo   $target
+Run-Example rpc-samrdump     $target
+Run-Example rpc-passpol      $target
+Run-Example rpc-userinfo     $target "Administrator"
+Run-Example rpc-userpwpol    $target "Administrator"
+Run-Example rpc-lookuprid    $target "Administrator,Guest,labuser"
+Run-Example rpc-lookupid     $target "500,501,1000"
+Run-Example rpc-aliasmem     $target "Administrators"
+Run-Example net              $target "user"
+Run-Example net              $target "group"
+Run-Example net              $target "localgroup"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 5: Services (svcctl)
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "rpc-services"     @($target)
-Run-Example "rpc-svcctl"       @($target)
+Run-Example rpc-services     $target
+Run-Example rpc-svcctl       $target
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 6: Registry (winreg)
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "rpc-reg"          @($target)
-Run-Example "rpc-regquery"     @($target, "SOFTWARE\Microsoft\Windows\CurrentVersion", "ProgramFilesDir")
-Run-Example "rpc-regenum"      @($target, "SOFTWARE\Microsoft\Windows\CurrentVersion")
-Run-Example "rpc-regkeys"      @($target, "SOFTWARE\Microsoft\Windows\CurrentVersion")
-Run-Example "rpc-reginfo"      @($target, "SOFTWARE\Microsoft\Windows\CurrentVersion")
+Run-Example rpc-reg          $target
+Run-Example rpc-regquery     $target "SOFTWARE\Microsoft\Windows\CurrentVersion" "ProgramFilesDir"
+Run-Example rpc-regenum      $target "SOFTWARE\Microsoft\Windows\CurrentVersion"
+Run-Example rpc-regkeys      $target "SOFTWARE\Microsoft\Windows\CurrentVersion"
+Run-Example rpc-reginfo      $target "SOFTWARE\Microsoft\Windows\CurrentVersion"
 
 # ═══════════════════════════════════════════════════════════════════════════
-# GROUP 7: LDAP
+# GROUP 7: LDAP (needs domain FQDN, not NetBIOS)
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "ldap-whoami"      @($target)
-Run-Example "ldap-rootdse"     @($target)
-Run-Example "get-adusers"      @($target)
-Run-Example "get-adcomputers"  @($target)
-Run-Example "get-adgroups"     @($target)
-Run-Example "get-adspns"       @($target)
-Run-Example "get-gpos"         @($target)
-Run-Example "get-adous"        @($target)
-Run-Example "get-adprivusers"  @($target)
-Run-Example "get-addomain"     @($target)
-Run-Example "ldap-signing"     @($dc, "lab.local")
+Run-Example ldap-whoami      $ldapTarget
+Run-Example ldap-rootdse     $ldapTarget
+Run-Example get-adusers      $ldapTarget
+Run-Example get-adcomputers  $ldapTarget
+Run-Example get-adgroups     $ldapTarget
+Run-Example get-adspns       $ldapTarget
+Run-Example get-gpos         $ldapTarget
+Run-Example get-adous        $ldapTarget
+Run-Example get-adprivusers  $ldapTarget
+Run-Example get-addomain     $ldapTarget
+Run-Example ldap-signing     $dc "lab.local"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 8: Kerberos
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "get-npusers"      @("lab.local/noauth:LabPass!2026@$dc")
-Run-Example "kerb-tgt"         @($target)
-Run-Example "get-userspns"     @($target)
+Run-Example get-npusers      "lab.local/noauth:LabPass!2026@$dc"
+Run-Example kerb-tgt         $ldapTarget
+Run-Example get-userspns     $ldapTarget
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 9: DCERPC over TCP (ncacn_ip_tcp) — needs epmapper on 135
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "rpc-dump-tcp"     @($dc)
-Run-Example "rpcmap"           @($dc)
-Run-Example "rpc-getarch"      @($dc)
-Run-Example "rpc-epm-map"      @($dc)
-Run-Example "machine-role"     @($target)
-Run-Example "rpc-dclocator"    @($target, "lab.local")
+Run-Example rpc-dump-tcp     $dc
+Run-Example rpcmap           $dc
+Run-Example rpc-getarch      $dc
+Run-Example rpc-epm-map      $dc
+Run-Example machine-role     $target
+Run-Example rpc-dclocator    $target "lab.local"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 10: DCOM / WMI (Windows-target-only for full response decode)
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "dcom-ping"        @($dc)
-Run-Example "wmiquery"         @($target, "SELECT Caption FROM Win32_OperatingSystem")
+Run-Example dcom-ping        $dc
+Run-Example wmiquery         $target "SELECT Caption FROM Win32_OperatingSystem"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 11: Windows-only protocols (Task Scheduler, etc.)
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "atexec"              @($target, "whoami")
-Run-Example "rpc-schtasks-list"   @($target)
+Run-Example atexec              $target "whoami"
+Run-Example rpc-schtasks-list   $target
 
 # ═══════════════════════════════════════════════════════════════════════════
 # GROUP 12: smbexec (service-based exec, Windows-only)
 # ═══════════════════════════════════════════════════════════════════════════
-Run-Example "smbexec"          @($target, "whoami")
+Run-Example smbexec          $target "whoami"
 
 # ── Stop capture & convert ───────────────────────────────────────────────
 Write-Host "[*] Stopping capture..."
